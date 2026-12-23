@@ -172,7 +172,7 @@ public sealed class ShadowPipelineStateManager : IDisposable
                 {
                     FillMode = FillMode.Solid,
                     CullMode = CullMode.Front,
-                    FrontCounterClockwise = 0,
+                    FrontCounterClockwise = 1,
                     DepthBias = (int)(settings.DepthBias * 1000f),
                     DepthBiasClamp = 0.0f,
                     SlopeScaledDepthBias = settings.SlopeScaledDepthBias,

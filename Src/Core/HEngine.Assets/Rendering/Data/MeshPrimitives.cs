@@ -149,8 +149,8 @@ namespace HEngine.Core.Rendering.Data
                     if (y == 0)
                     {
                         indices[i++] = (uint)i0;
-                        indices[i++] = (uint)i2;
                         indices[i++] = (uint)i3;
+                        indices[i++] = (uint)i2;
                     }
                     else if (y == latSegments - 1)
                     {

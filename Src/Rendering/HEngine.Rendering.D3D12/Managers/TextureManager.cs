@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Silk.NET.Core.Native;
 using Silk.NET.Direct3D12;
 using HEngine.Rendering.Direct3D12;
+using HEngine.Rendering.Direct3D12.Resources;
 using Silk.NET.DXGI;
 
 namespace HEngine.Rendering.Managers;
@@ -20,7 +21,7 @@ public sealed class TextureManager : ITextureManager
     private readonly TextureLoader _textureLoader;
     private readonly DescriptorHeapManager? _descriptorHeapManager;
     private ComPtr<ID3D12Device> _device;
-    private bool _hasGpuDevice;
+    private TextureUploader? _uploader;
 
     private readonly ConcurrentDictionary<string, int> _pathToHandle = new();
     private readonly ConcurrentDictionary<int, TextureEntry> _textures = new();
@@ -49,13 +50,14 @@ public sealed class TextureManager : ITextureManager
     }
 
     /// <summary>
-    /// Provides a DX12 device for GPU resource creation. Call after device is initialized.
+    /// Provides a DX12 device and queue for GPU resource creation. Call after device is initialized.
     /// Without this, TextureManager works in headless mode (CPU data only, no GPU textures).
     /// </summary>
-    public void SetDevice(ComPtr<ID3D12Device> device)
+    public void SetDevice(ComPtr<ID3D12Device> device, ComPtr<ID3D12CommandQueue> commandQueue)
     {
         _device = device;
-        _hasGpuDevice = true;
+        _uploader?.Dispose();
+        _uploader = new TextureUploader(device, commandQueue);
         _logger?.LogInformation("TextureManager: GPU device set, GPU texture creation enabled.");
 
         if (_descriptorHeapManager is { IsInitialized: true })
@@ -66,7 +68,7 @@ public sealed class TextureManager : ITextureManager
                     continue;
 
                 var srvHandle = _descriptorHeapManager.AllocateSrv();
-                var gpuResource = CreateGpuTexture(entry.LoadResult, srvHandle);
+                var gpuResource = CreateGpuTexture(_uploader, entry.LoadResult, srvHandle);
                 entry.AttachGpuResource(srvHandle, gpuResource);
             }
         }
@@ -199,7 +201,10 @@ public sealed class TextureManager : ITextureManager
     public unsafe void WriteSrvTo(int textureHandle, CpuDescriptorHandle destination)
     {
         if (!_textures.TryGetValue(textureHandle, out var entry) || !entry.HasGpuResource)
-            return;
+        {
+            if (!_textures.TryGetValue(DefaultWhiteTexture, out entry) || !entry.HasGpuResource)
+                return;
+        }
 
         var loadResult = entry.LoadResult;
         var mipLevels = loadResult.IsCompressed
@@ -228,6 +233,7 @@ public sealed class TextureManager : ITextureManager
 
         _textures.Clear();
         _pathToHandle.Clear();
+        _uploader?.Dispose();
         _disposed = true;
     }
 
@@ -238,10 +244,10 @@ public sealed class TextureManager : ITextureManager
         DescriptorHandle srvHandle = default;
         ComPtr<ID3D12Resource> gpuResource = default;
 
-        if (_hasGpuDevice && _descriptorHeapManager is { IsInitialized: true })
+        if (_uploader is not null && _descriptorHeapManager is { IsInitialized: true })
         {
             srvHandle = _descriptorHeapManager.AllocateSrv();
-            gpuResource = CreateGpuTexture(loadResult, srvHandle);
+            gpuResource = CreateGpuTexture(_uploader, loadResult, srvHandle);
         }
 
         var entry = new TextureEntry(normalizedPath, loadResult, srvHandle, gpuResource);
@@ -257,11 +263,31 @@ public sealed class TextureManager : ITextureManager
     /// Creates a DX12 GPU texture resource and SRV from a CPU-side TextureLoadResult.
     /// For uncompressed textures, generates mip levels CPU-side via box filter.
     /// </summary>
-    private unsafe ComPtr<ID3D12Resource> CreateGpuTexture(TextureLoadResult loadResult, DescriptorHandle srvHandle)
+    private unsafe ComPtr<ID3D12Resource> CreateGpuTexture(TextureUploader uploader, TextureLoadResult loadResult, DescriptorHandle srvHandle)
     {
         int mipLevels = loadResult.IsCompressed
             ? loadResult.MipLevels
             : CalculateMipLevels(loadResult.Width, loadResult.Height);
+
+        var pixels = loadResult.PixelData;
+        if (loadResult is { IsCompressed: false, BytesPerPixel: 4 })
+            pixels = GenerateMipmapsCpu(pixels, loadResult.Width, loadResult.Height, 4, out _, out _);
+
+        var layout = loadResult.IsCompressed || loadResult.BytesPerPixel == 4
+            ? TextureUploadLayout.TryCreate(loadResult.Format, loadResult.Width, loadResult.Height, mipLevels, pixels.Length)
+            : null;
+
+        if (layout is null)
+        {
+            if (_logger?.IsEnabled(LogLevel.Error) == true)
+            {
+                _logger.LogError(
+                    "Texture {Path} cannot be uploaded ({Format}, {BytesPerPixel} bytes per pixel, {Length} bytes); the default white texture is used instead",
+                    loadResult.SourcePath, loadResult.Format, loadResult.BytesPerPixel, loadResult.PixelData.Length);
+            }
+
+            return default;
+        }
 
         var texDesc = new ResourceDesc
         {
@@ -297,6 +323,16 @@ public sealed class TextureManager : ITextureManager
             _logger?.LogError("Failed to create GPU texture ({W}x{H}). HRESULT: {HR:X8}",
                 loadResult.Width, loadResult.Height, result);
             return default;
+        }
+
+        try
+        {
+            uploader.Upload(texture, texDesc.Format, layout, pixels);
+        }
+        catch
+        {
+            texture.Dispose();
+            throw;
         }
 
         // Create SRV

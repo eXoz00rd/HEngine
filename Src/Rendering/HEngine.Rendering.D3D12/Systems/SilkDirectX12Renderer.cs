@@ -107,7 +107,7 @@ public class SilkDirectX12Renderer : IRenderer
             var dx12Device = (DirectX12Device)_device;
             var d3dDevice = dx12Device.GetDevice();
             _descriptorHeapManager.Initialize(d3dDevice);
-            _textureManager.SetDevice(d3dDevice);
+            _textureManager.SetDevice(d3dDevice, dx12Device.GetDirectX12CommandQueue().Queue);
             _meshRenderer = new DirectX12MeshRenderer();
             _meshRenderer.Initialize(d3dDevice, _shadowMapManager, _shadowSettings.Enabled, _textureManager);
             _meshRenderer.SetCommandQueue(dx12Device.GetDirectX12CommandQueue());

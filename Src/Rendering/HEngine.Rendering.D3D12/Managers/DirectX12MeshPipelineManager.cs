@@ -284,7 +284,7 @@ public class DirectX12MeshPipelineManager : IDisposable
                     {
                         FillMode = FillMode.Solid,
                         CullMode = CullMode.Back,
-                        FrontCounterClockwise = 0,
+                        FrontCounterClockwise = 1,
                         DepthBias = 0,
                         DepthBiasClamp = 0.0f,
                         SlopeScaledDepthBias = 0.0f,
