@@ -14,6 +14,7 @@
 
     <ItemGroup>
       <None Include="Assets\Textures\*.png" CopyToOutputDirectory="PreserveNewest" />
+      <None Include="Assets\Meshes\*.mesh" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
 </Project>

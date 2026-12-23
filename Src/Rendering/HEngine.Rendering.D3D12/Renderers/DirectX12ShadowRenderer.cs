@@ -16,8 +16,6 @@ namespace HEngine.Rendering.Renderers;
 
 public sealed class DirectX12ShadowRenderer : IShadowRenderer, IDisposable
 {
-    private const int MaxVertices = 65536;
-    private const int MaxIndices = 65536 * 3;
     private const int FloatsPerVertex = 12;
 
     private readonly D3D12 _d3d12 = D3D12.GetApi();
@@ -95,7 +93,7 @@ public sealed class DirectX12ShadowRenderer : IShadowRenderer, IDisposable
         if (vertices.Length % FloatsPerVertex != 0) return;
 
         var vertexCount = vertices.Length / FloatsPerVertex;
-        if (vertexCount > MaxVertices || indices.Length > MaxIndices)
+        if (vertexCount > MeshLimits.MaxVertices || indices.Length > MeshLimits.MaxIndices)
         {
             if (_logger?.IsEnabled(LogLevel.Warning) == true)
             {

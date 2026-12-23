@@ -4,6 +4,7 @@ using HEngine.Core.Managers;
 using HEngine.Core.Primitives;
 using HEngine.Core.Rendering.Data;
 using HEngine.Rendering.Components;
+using HEngine.Rendering.Data;
 using HEngine.Rendering.Systems;
 
 namespace HEngine.Rendering.Tests.Systems;
@@ -326,11 +327,53 @@ public class MeshAssetLoadingSystemTests : IDisposable
         Assert.Equal(AssetLoadState.Loaded, asset.LoadState);
     }
 
+    [Theory]
+    [InlineData(MeshLimits.MaxVertices + 1, 3, 0u, "limits")]
+    [InlineData(3, MeshLimits.MaxIndices + 3, 0u, "limits")]
+    [InlineData(3, 0, 0u, "whole triangles")]
+    [InlineData(3, 4, 0u, "whole triangles")]
+    [InlineData(3, 3, 3u, "out of range")]
+    public void Update_WithUndrawableMesh_AssetStateIsFailed(int vertexCount, int indexCount, uint index, string expectedMessage)
+    {
+        var indices = new uint[indexCount];
+        Array.Fill(indices, index);
+        using var assetManager = new AssetManager(_ => Task.FromResult(new LoadedMesh(new Vertex3D[vertexCount], indices)));
+        using var system = new MeshAssetLoadingSystem(assetManager);
+        system.Initialize(_world);
+
+        var entity = _world.CreateEntity();
+        _world.AddComponent(entity, new MeshAsset(assetManager.Import("undrawable.mesh")));
+
+        SpinWait.SpinUntil(() =>
+        {
+            system.Update(0.016f);
+            return !_world.GetComponent<MeshAsset>(entity).IsLoading;
+        }, TimeSpan.FromSeconds(5));
+
+        var asset = _world.GetComponent<MeshAsset>(entity);
+        Assert.True(asset.HasFailed);
+        Assert.Null(asset.Vertices);
+        Assert.Contains(expectedMessage, asset.ErrorMessage);
+        Assert.Contains("undrawable.mesh", asset.ErrorMessage);
+    }
+
+    [Fact]
+    public void MeshAsset_VertexFloats_FollowTheRendererLayout()
+    {
+        var asset = new MeshAsset(AssetId.New())
+        {
+            Vertices = [new Vertex3D(new Vector3(1, 2, 3), new Vector3(4, 5, 6), new Vector2(7, 8), new Vector4(9, 10, 11, 12))]
+        };
+
+        Assert.Equal([1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f], asset.VertexFloats.ToArray());
+        Assert.True(new MeshAsset(AssetId.New()).VertexFloats.IsEmpty);
+    }
+
     private static AssetManager CreateMockAssetManager()
     {
         return new AssetManager(path =>
         {
-            return Task.FromResult(new LoadedMesh(CreateTestVertices(), new uint[] { 0, 1, 2, 2, 1, 3 }));
+            return Task.FromResult(new LoadedMesh(CreateTestVertices(), new uint[] { 0, 1, 2, 2, 1, 0 }));
         });
     }
 

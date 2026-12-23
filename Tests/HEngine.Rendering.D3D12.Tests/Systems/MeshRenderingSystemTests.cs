@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using HEngine.Assets.Assets;
 using HEngine.Core.Components.Rendering;
 using HEngine.Core.Components.Transform;
 using HEngine.Core.Managers;
@@ -121,6 +122,35 @@ public class MeshRenderingSystemTests
         system.Render(context);
 
         Assert.Single(fakeRenderer.MeshDraws);
+    }
+
+    [Theory(DisplayName = "Render draws only loaded and visible mesh assets")]
+    [InlineData(AssetLoadState.Loaded, false, 1)]
+    [InlineData(AssetLoadState.NotLoaded, false, 0)]
+    [InlineData(AssetLoadState.Loading, false, 0)]
+    [InlineData(AssetLoadState.Failed, false, 0)]
+    [InlineData(AssetLoadState.Loaded, true, 0)]
+    public void Render_Draws_Loaded_Mesh_Assets(AssetLoadState state, bool culled, int expectedDraws)
+    {
+        using var world = new WorldManager(new SystemManager());
+        using var system = new MeshRenderingSystem();
+        system.Initialize(world);
+
+        var entity = world.CreateEntity();
+        world.AddComponent(entity, new Transform(new Vector3(1, 2, 3)));
+        world.AddComponent(entity, new MeshAsset(AssetId.New()) { LoadState = state, Vertices = new Vertex3D[4], Indices = [0, 1, 2] });
+        if (culled)
+            world.AddComponent(entity, new Culled());
+
+        var fakeRenderer = new FakeRenderer();
+        system.Render(new FakeRenderContext(fakeRenderer));
+
+        Assert.Equal(expectedDraws, fakeRenderer.MeshDraws.Count);
+        Assert.All(fakeRenderer.MeshDraws, draw =>
+        {
+            Assert.Equal(new Vector3(1, 2, 3), draw.Transform.Translation);
+            Assert.Equal(3, draw.IndexCount);
+        });
     }
 
     [Fact(DisplayName = "Render should use world matrix for child transforms")]

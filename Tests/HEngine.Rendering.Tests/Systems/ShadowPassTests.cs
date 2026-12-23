@@ -1,8 +1,10 @@
 ﻿using System.Numerics;
+using HEngine.Assets.Assets;
 using HEngine.Core.Components.Rendering;
 using HEngine.Core.Components.Transform;
 using HEngine.Core.Managers;
 using HEngine.Core.Rendering.Contracts;
+using HEngine.Core.Rendering.Data;
 using HEngine.Rendering.Components;
 using HEngine.Rendering.Systems;
 
@@ -116,6 +118,33 @@ public class ShadowPassTests
         system.RenderShadows(camera, new Vector3(-1f, -2f, -1f), [100f], 2048);
 
         Assert.Equal(1, fakeRenderer.RenderMeshCallCount);
+    }
+
+    [Theory(DisplayName = "ShadowRenderingSystem casts shadows only from loaded, visible, casting mesh assets")]
+    [InlineData(AssetLoadState.Loaded, true, false, 1)]
+    [InlineData(AssetLoadState.Loading, true, false, 0)]
+    [InlineData(AssetLoadState.Failed, true, false, 0)]
+    [InlineData(AssetLoadState.Loaded, false, false, 0)]
+    [InlineData(AssetLoadState.Loaded, true, true, 0)]
+    public void ShadowPass_Draws_Loaded_Mesh_Assets(AssetLoadState state, bool castShadows, bool culled, int expectedDraws)
+    {
+        using var world = new WorldManager(new SystemManager());
+        var system = new ShadowRenderingSystem();
+        system.Initialize(world);
+
+        var entity = world.CreateEntity();
+        world.AddComponent(entity, new Transform(Vector3.Zero));
+        world.AddComponent(entity, new MeshAsset(AssetId.New()) { LoadState = state, Vertices = new Vertex3D[3], Indices = [0, 1, 2] });
+        world.AddComponent(entity, new Renderable { CastShadows = castShadows });
+        if (culled)
+            world.AddComponent(entity, new Culled());
+
+        var fakeRenderer = new FakeShadowRenderer();
+        system.SetShadowRenderer(fakeRenderer);
+
+        system.RenderShadows(CreateCamera(), new Vector3(-1f, -2f, -1f), [100f], 2048);
+
+        Assert.Equal(expectedDraws, fakeRenderer.RenderMeshCallCount);
     }
 
     [Fact(DisplayName = "ShadowRenderingSystem creates one shadow pass per cascade")]

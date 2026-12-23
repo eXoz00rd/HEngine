@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using HEngine.Assets.Assets;
 using HEngine.Core.Contracts;
 using HEngine.Core.Rendering.Data;
@@ -24,4 +25,6 @@ public struct MeshAsset : IComponent
     public readonly bool IsLoaded => LoadState == AssetLoadState.Loaded && Vertices != null && Indices != null;
     public readonly bool HasFailed => LoadState == AssetLoadState.Failed;
     public readonly bool IsLoading => LoadState == AssetLoadState.Loading;
+
+    public readonly ReadOnlySpan<float> VertexFloats => MemoryMarshal.Cast<Vertex3D, float>(Vertices);
 }

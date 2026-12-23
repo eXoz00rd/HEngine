@@ -1,4 +1,5 @@
 ﻿using System.Numerics;
+using HEngine.Assets.Assets;
 using HEngine.Builders;
 using HEngine.Core.Components.Rendering;
 using HEngine.Runtime.Configuration;
@@ -60,6 +61,7 @@ public class GameEngine : IDisposable
     private readonly IRenderManager _renderManager;
     private readonly WorldManager _worldManager;
     private readonly MaterialManager _materialManager;
+    private readonly AssetManager _assetManager;
     private readonly PostProcessStack _postProcessStack;
     private ServiceProvider? _ownedServices;
     private bool _disposed;
@@ -71,6 +73,7 @@ public class GameEngine : IDisposable
         IRenderingSystem renderingSystem,
         EngineConfiguration config,
         MaterialManager materialManager,
+        AssetManager assetManager,
         PostProcessStack postProcessStack,
         ILogger<GameEngine> logger)
     {
@@ -80,6 +83,7 @@ public class GameEngine : IDisposable
         _renderingSystem = renderingSystem ?? throw new ArgumentNullException(nameof(renderingSystem));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _materialManager = materialManager ?? throw new ArgumentNullException(nameof(materialManager));
+        _assetManager = assetManager ?? throw new ArgumentNullException(nameof(assetManager));
         _postProcessStack = postProcessStack ?? throw new ArgumentNullException(nameof(postProcessStack));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
@@ -167,7 +171,7 @@ public class GameEngine : IDisposable
 
             _worldManager.AddSystem(_renderingSystem);
 
-            new DemoScene(_worldManager, _materialManager, _config, _logger).Populate();
+            new DemoScene(_worldManager, _materialManager, _assetManager, _config, _logger).Populate();
 
             _worldManager.EnterPlay();
 
