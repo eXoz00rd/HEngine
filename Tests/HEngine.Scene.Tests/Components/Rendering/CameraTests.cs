@@ -10,15 +10,18 @@ public class CameraTests {
     {
         var camera = new Camera();
 
-        Assert.Equal(0f, camera.FieldOfView);
-        Assert.Equal(0f, camera.NearPlane);
-        Assert.Equal(0f, camera.FarPlane);
-        Assert.Equal(0f, camera.AspectRatio);
+        Assert.Equal(MathF.PI / 4f, camera.FieldOfView);
+        Assert.Equal(0.1f, camera.NearPlane);
+        Assert.Equal(1000f, camera.FarPlane);
+        Assert.Equal(16f / 9f, camera.AspectRatio);
         Assert.False(camera.IsOrthographic);
-        Assert.Equal(0f, camera.OrthographicSize);
-        Assert.Equal(default, camera.ClearFlags);
-        Assert.Equal(default, camera.BackgroundColor);
-        Assert.Equal(0, camera.CullingMask);
+        Assert.Equal(5f, camera.OrthographicSize);
+        Assert.Equal(new Vector3(0, 0, 5), camera.Position);
+        Assert.Equal(Vector3.Zero, camera.Target);
+        Assert.Equal(Vector3.UnitY, camera.Up);
+        Assert.Equal(CameraClearFlags.SolidColor, camera.ClearFlags);
+        Assert.Equal(Color.Black, camera.BackgroundColor);
+        Assert.Equal(-1, camera.CullingMask);
         Assert.Equal(0f, camera.Depth);
     }
 
