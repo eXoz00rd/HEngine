@@ -1,3 +1,4 @@
+using HEngine.Assets.Extensions;
 using HEngine.ECS.Extensions;
 using HEngine.Runtime.Configuration;
 using HEngine.Runtime.Contracts;
@@ -16,6 +17,7 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<GameTime>();
         services.AddHEngineECS();
+        services.AddHEngineAssets();
         services.AddHEngineScene();
         services.AddHEngineSerialization();
 

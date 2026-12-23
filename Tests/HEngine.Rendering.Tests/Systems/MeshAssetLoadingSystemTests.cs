@@ -3,7 +3,6 @@ using HEngine.Assets.Assets;
 using HEngine.Core.Managers;
 using HEngine.Core.Primitives;
 using HEngine.Core.Rendering.Data;
-using HEngine.Rendering.Assets;
 using HEngine.Rendering.Components;
 using HEngine.Rendering.Systems;
 
@@ -19,14 +18,15 @@ public class MeshAssetLoadingSystemTests : IDisposable
     {
         _world = new WorldManager(new SystemManager());
         _assetManager = CreateMockAssetManager();
-        _system = new MeshAssetLoadingSystem();
-        _system.Initialize(_world, _assetManager);
+        _system = new MeshAssetLoadingSystem(_assetManager);
+        _system.Initialize(_world);
     }
 
     public void Dispose()
     {
-        _system?.Dispose();
-        _world?.Dispose();
+        _system.Dispose();
+        _assetManager.Dispose();
+        _world.Dispose();
     }
 
     [Fact]
@@ -70,8 +70,8 @@ public class MeshAssetLoadingSystemTests : IDisposable
             throw new FileNotFoundException("Test file not found");
         });
 
-        var system = new MeshAssetLoadingSystem();
-        system.Initialize(_world, failingAssetManager);
+        var system = new MeshAssetLoadingSystem(failingAssetManager);
+        system.Initialize(_world);
 
         var entity = _world.CreateEntity();
         _world.AddComponent(entity, new MeshAsset(failingAssetManager.Import("nonexistent.mesh")));
@@ -120,51 +120,67 @@ public class MeshAssetLoadingSystemTests : IDisposable
     [Fact]
     public void Initialize_WithNullWorld_ThrowsArgumentNullException()
     {
-        var system = new MeshAssetLoadingSystem();
-        Assert.Throws<ArgumentNullException>(() => system.Initialize(null!, _assetManager));
+        var system = new MeshAssetLoadingSystem(_assetManager);
+        Assert.Throws<ArgumentNullException>(() => system.Initialize(null!));
     }
 
     [Fact]
-    public void Initialize_WithNullAssetManager_ThrowsArgumentNullException()
+    public void Constructor_WithNullAssetManager_ThrowsArgumentNullException()
     {
-        var system = new MeshAssetLoadingSystem();
-        Assert.Throws<ArgumentNullException>(() => system.Initialize(_world, null!));
+        Assert.Throws<ArgumentNullException>(() => new MeshAssetLoadingSystem(null!));
     }
 
     [Fact]
-    public async Task Update_IdImportedThroughExposedAssetManager_Loads()
+    public async Task Update_CompletedLoad_IsAppliedOnlyByTheNextUpdate()
     {
-        var tempDirectory = Path.Combine(Path.GetTempPath(), "HEngineMeshAssetLoadingSystemTests_" + Guid.NewGuid());
-        var meshPath = Path.Combine(tempDirectory, "test.mesh");
-        SimpleMeshFormat.Save(meshPath, CreateTestVertices(), new uint[] { 0, 1, 2 });
+        var entity = _world.CreateEntity();
+        var id = _assetManager.Import("test.mesh");
+        _world.AddComponent(entity, new MeshAsset(id));
 
-        try
+        _system.Update(0.016f);
+        await _assetManager.LoadMeshAsync(id);
+        await Task.Delay(50);
+
+        Assert.Equal(AssetLoadState.Loading, _world.GetComponent<MeshAsset>(entity).LoadState);
+
+        _system.Update(0.016f);
+
+        Assert.Equal(AssetLoadState.Loaded, _world.GetComponent<MeshAsset>(entity).LoadState);
+    }
+
+    [Fact]
+    public async Task Update_AssetReplacedWhileLoading_LoadsTheReplacement()
+    {
+        var releaseFirst = new TaskCompletionSource();
+        using var assetManager = new AssetManager(async path =>
         {
-            var system = new MeshAssetLoadingSystem();
-            system.Initialize(_world);
-
-            var id = system.AssetManager!.Import(meshPath);
-            var entity = _world.CreateEntity();
-            _world.AddComponent(entity, new MeshAsset(id));
-
-            system.Update(0.016f);
-            await Task.Delay(200);
-            system.Update(0.016f);
-
-            var asset = _world.GetComponent<MeshAsset>(entity);
-            Assert.Equal(AssetLoadState.Loaded, asset.LoadState);
-            Assert.NotNull(asset.Vertices);
-            Assert.NotNull(asset.Indices);
-
-            system.Dispose();
-        }
-        finally
-        {
-            if (Directory.Exists(tempDirectory))
+            if (path.EndsWith("first.mesh", StringComparison.Ordinal))
             {
-                Directory.Delete(tempDirectory, true);
+                await releaseFirst.Task;
+                return new LoadedMesh(CreateTestVertices(), [0]);
             }
-        }
+
+            return new LoadedMesh(CreateTestVertices(), [0, 1, 2]);
+        });
+        using var system = new MeshAssetLoadingSystem(assetManager);
+        system.Initialize(_world);
+
+        var entity = _world.CreateEntity();
+        _world.AddComponent(entity, new MeshAsset(assetManager.Import("first.mesh")));
+        system.Update(0.016f);
+
+        var replacementId = assetManager.Import("second.mesh");
+        _world.SetComponent(entity, new MeshAsset(replacementId));
+        releaseFirst.SetResult();
+        await Task.Delay(200);
+        system.Update(0.016f);
+        await Task.Delay(200);
+        system.Update(0.016f);
+
+        var asset = _world.GetComponent<MeshAsset>(entity);
+        Assert.Equal(replacementId, asset.AssetId);
+        Assert.Equal(AssetLoadState.Loaded, asset.LoadState);
+        Assert.Equal(3, asset.Indices!.Length);
     }
 
     [Fact]
@@ -193,8 +209,8 @@ public class MeshAssetLoadingSystemTests : IDisposable
         });
         var assetId = countingAssetManager.Import("same.mesh");
 
-        var system = new MeshAssetLoadingSystem();
-        system.Initialize(_world, countingAssetManager);
+        var system = new MeshAssetLoadingSystem(countingAssetManager);
+        system.Initialize(_world);
 
         var entity1 = _world.CreateEntity();
         var entity2 = _world.CreateEntity();
@@ -278,17 +294,19 @@ public class MeshAssetLoadingSystemTests : IDisposable
     }
 
     [Fact]
-    public async Task Dispose_WaitsForLoadingTasks_CompletesGracefully()
+    public async Task Dispose_WhileLoading_LeavesTheSharedAssetManagerUsable()
     {
+        var id = _assetManager.Import("test.mesh");
         var entity = _world.CreateEntity();
-        _world.AddComponent(entity, new MeshAsset(_assetManager.Import("test.mesh")));
+        _world.AddComponent(entity, new MeshAsset(id));
 
         _system.Update(0.016f);
-
         _system.Dispose();
 
-        var asset = _world.GetComponent<MeshAsset>(entity);
-        Assert.True(asset.LoadState == AssetLoadState.Loading || asset.LoadState == AssetLoadState.Loaded);
+        var mesh = await _assetManager.LoadMeshAsync(id);
+
+        Assert.NotNull(mesh);
+        Assert.Equal(AssetLoadState.Loading, _world.GetComponent<MeshAsset>(entity).LoadState);
     }
 
     [Fact]
@@ -302,6 +320,7 @@ public class MeshAssetLoadingSystemTests : IDisposable
         _system.Update(0.016f);
 
         await Task.Delay(200);
+        _system.Update(0.016f);
 
         var asset = _world.GetComponent<MeshAsset>(entity);
         Assert.Equal(AssetLoadState.Loaded, asset.LoadState);

@@ -1,8 +1,8 @@
 using System.Numerics;
+using HEngine.Assets.Assets;
 using HEngine.Core.Rendering.Data;
-using HEngine.Rendering.Assets;
 
-namespace HEngine.Rendering.Tests.Assets;
+namespace HEngine.Assets.Tests.Assets;
 
 public class SimpleMeshFormatTests : IDisposable
 {

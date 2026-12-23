@@ -7,6 +7,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\Core\HEngine.Assets\HEngine.Assets.csproj"/>
         <ProjectReference Include="..\..\Core\HEngine.ECS\HEngine.ECS.csproj"/>
         <ProjectReference Include="..\..\Core\HEngine.Platform\HEngine.Platform.csproj"/>
         <ProjectReference Include="..\..\Core\HEngine.Scene\HEngine.Scene.csproj"/>
