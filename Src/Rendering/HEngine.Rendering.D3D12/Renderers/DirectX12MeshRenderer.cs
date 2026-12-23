@@ -36,8 +36,6 @@ public sealed class DirectX12MeshRenderer : IDisposable
     private TextureManager? _textureManager;
     private ComPtr<ID3D12DescriptorHeap> _meshSrvHeap;
     private uint _srvIncrementSize;
-    private const int MaxVertices = 65536;
-    private const int MaxIndices = 65536 * 3;
     private const int MaxDrawCalls = 1024;
     private const int MaterialTextureSlotCount = 5;
     private const int MeshSrvHeapSize = MaxDrawCalls * MaterialTextureSlotCount + 1;
@@ -145,7 +143,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
         if (!IsInitialized)
             return;
 
-        if (vertices.Length > MaxVertices || indices.Length > MaxIndices)
+        if (vertices.Length > MeshLimits.MaxVertices || indices.Length > MeshLimits.MaxIndices)
             throw new ArgumentException("Too many vertices or indices");
 
         // If GPU resources or command queue are not available (headless mode), stop after updating metadata

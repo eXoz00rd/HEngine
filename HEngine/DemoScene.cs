@@ -1,4 +1,5 @@
 using System.Numerics;
+using HEngine.Assets.Assets;
 using HEngine.Core.Components.Transform;
 using HEngine.Runtime.Configuration;
 using HEngine.Core.Managers;
@@ -13,17 +14,20 @@ public sealed class DemoScene
 {
     private readonly WorldManager _worldManager;
     private readonly MaterialManager _materialManager;
+    private readonly AssetManager _assetManager;
     private readonly EngineConfiguration _config;
     private readonly ILogger _logger;
 
     public DemoScene(
         WorldManager worldManager,
         MaterialManager materialManager,
+        AssetManager assetManager,
         EngineConfiguration config,
         ILogger logger)
     {
         _worldManager = worldManager ?? throw new ArgumentNullException(nameof(worldManager));
         _materialManager = materialManager ?? throw new ArgumentNullException(nameof(materialManager));
+        _assetManager = assetManager ?? throw new ArgumentNullException(nameof(assetManager));
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -106,6 +110,17 @@ public sealed class DemoScene
             Color = new Vector4(0.8f, 0.2f, 0.9f, 1.0f)
         });
         _worldManager.AddComponent(sphereEntity, new Renderable { MaterialId = checkerMaterialId });
+
+        var torusPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Meshes", "demo_torus.mesh");
+        var torusEntity = _worldManager.CreateEntity();
+        _worldManager.AddComponent(torusEntity, new Transform
+        {
+            Position = new Vector3(18, 7, 0),
+            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -0.4f),
+            Scale = new Vector3(5, 5, 5)
+        });
+        _worldManager.AddComponent(torusEntity, new MeshAsset(_assetManager.Import(torusPath)));
+        _worldManager.AddComponent(torusEntity, new Renderable());
 
         const int ringCount = 16;
         const float ringRadius = 8f;
@@ -323,7 +338,7 @@ public sealed class DemoScene
 
         if (_logger.IsEnabled(LogLevel.Information))
         {
-            _logger.LogInformation("Presentation scene created: ground, pyramid, sphere, ring, arc, badges, lights, sky, walls");
+            _logger.LogInformation("Presentation scene created: ground, pyramid, sphere, torus, ring, arc, badges, lights, sky, walls");
         }
     }
 }

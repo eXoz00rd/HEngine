@@ -98,6 +98,14 @@ public class ShadowRenderingSystem : ISystem
 
             _shadowRenderer!.RenderDepthOnlyMesh(worldMatrix, FlattenPositions(vertices, mesh.Color), indices);
         }
+
+        foreach (var (entity, transform, asset, renderable) in _queryBuilder.With<Transform, MeshAsset, Renderable>())
+        {
+            if (!asset.IsLoaded || !renderable.CastShadows || _world.HasComponent<Culled>(entity))
+                continue;
+
+            _shadowRenderer!.RenderDepthOnlyMesh(transform.GetWorldMatrix(_world), asset.VertexFloats, asset.Indices);
+        }
     }
 
     private static float[] FlattenPositions(ReadOnlySpan<Vertex3D> vertices, Vector4 color)

@@ -70,6 +70,16 @@ public class MeshRenderingSystem : IMeshRenderingSystem
             context.Renderer.DrawMesh(transformMatrix, flat, indices, material);
         }
 
+        foreach (var (entity, transform, asset) in _queryBuilder.With<Transform, MeshAsset>())
+        {
+            if (!asset.IsLoaded || _world.HasComponent<Culled>(entity))
+                continue;
+
+            meshCount++;
+
+            context.Renderer.DrawMesh(transform.GetWorldMatrix(_world), asset.VertexFloats, asset.Indices, ResolveMaterial(entity));
+        }
+
         _frameCount++;
         if (_frameCount % 60 == 0 && _logger != null && _logger.IsEnabled(LogLevel.Information))
         {
