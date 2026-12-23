@@ -7,17 +7,17 @@ namespace HEngine.Rendering.DirectX12;
 
 public class DirectX12CommandQueue : ICommandQueue
 {
-    private const int FRAME_COUNT = 3;
+    public const int FrameCount = 3;
 
     private readonly D3D12 _d3d12 = D3D12.GetApi();
-    private readonly ComPtr<ID3D12CommandAllocator>[] _commandAllocators = new ComPtr<ID3D12CommandAllocator>[FRAME_COUNT];
+    private readonly ComPtr<ID3D12CommandAllocator>[] _commandAllocators = new ComPtr<ID3D12CommandAllocator>[FrameCount];
     private int _currentAllocatorIndex;
     private ComPtr<ID3D12GraphicsCommandList> _commandList;
     private ComPtr<ID3D12CommandQueue> _commandQueue;
     private ComPtr<ID3D12Fence> _fence;
     private IntPtr _fenceEvent;
     private ulong _fenceValue = 1;
-    private readonly ulong[] _frameFenceValues = new ulong[FRAME_COUNT];
+    private readonly ulong[] _frameFenceValues = new ulong[FrameCount];
     private bool _disposed;
     
     public ComPtr<ID3D12CommandQueue> Queue => _commandQueue;
@@ -25,6 +25,8 @@ public class DirectX12CommandQueue : ICommandQueue
 
     public bool IsFrameInProgress { get; private set; }
     public bool IsCommandListOpen { get; private set; }
+    public int CurrentFrameIndex => _currentAllocatorIndex;
+    public ulong FrameNumber { get; private set; }
 
     public void BeginFrame()
     {
@@ -36,12 +38,13 @@ public class DirectX12CommandQueue : ICommandQueue
         if (IsFrameInProgress)
             throw new InvalidOperationException("Frame already in progress");
 
-        if (frameIndex < 0 || frameIndex >= FRAME_COUNT)
+        if (frameIndex < 0 || frameIndex >= FrameCount)
             throw new ArgumentOutOfRangeException(nameof(frameIndex));
 
         WaitForFrame(frameIndex);
 
         _currentAllocatorIndex = frameIndex;
+        FrameNumber++;
         _commandAllocators[frameIndex].Reset();
 
         unsafe
@@ -63,7 +66,7 @@ public class DirectX12CommandQueue : ICommandQueue
         if (!IsFrameInProgress)
             throw new InvalidOperationException("No frame in progress");
 
-        if (frameIndex < 0 || frameIndex >= FRAME_COUNT)
+        if (frameIndex < 0 || frameIndex >= FrameCount)
             throw new ArgumentOutOfRangeException(nameof(frameIndex));
 
         if (IsCommandListOpen)
@@ -99,7 +102,7 @@ public class DirectX12CommandQueue : ICommandQueue
         _fence.Dispose();
         _commandList.Dispose();
 
-        for (int i = 0; i < FRAME_COUNT; i++)
+        for (int i = 0; i < FrameCount; i++)
             _commandAllocators[i].Dispose();
 
         _commandQueue.Dispose();
@@ -167,10 +170,10 @@ public class DirectX12CommandQueue : ICommandQueue
         if (_fenceEvent == IntPtr.Zero)
             throw new Exception("Failed to create fence event");
 
-        for (int i = 0; i < FRAME_COUNT; i++)
+        for (int i = 0; i < FrameCount; i++)
             _frameFenceValues[i] = 0;
 
-        for (int i = 0; i < FRAME_COUNT; i++)
+        for (int i = 0; i < FrameCount; i++)
         {
             result = device.CreateCommandAllocator(CommandListType.Direct, out _commandAllocators[i]);
             if (result < 0)
