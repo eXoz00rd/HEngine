@@ -13,6 +13,10 @@ public struct Renderable : IComponent {
     public float LodBias;
     public RenderingMode Mode;
 
+    public Renderable() : this(true)
+    {
+    }
+
     public Renderable(bool isVisible = true, int layer = 0)
     {
         IsVisible = isVisible;

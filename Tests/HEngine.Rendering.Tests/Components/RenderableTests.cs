@@ -10,14 +10,24 @@ public class RenderableTests
     {
         var renderable = new Renderable();
     
-        Assert.False(renderable.IsVisible);
+        Assert.True(renderable.IsVisible);
         Assert.Equal(0, renderable.Layer);
         Assert.Equal(0u, renderable.MaterialId);
         Assert.Equal(0u, renderable.MeshId);
-        Assert.False(renderable.CastShadows);
-        Assert.False(renderable.ReceiveShadows);
-        Assert.Equal(0f, renderable.LodBias);
+        Assert.True(renderable.CastShadows);
+        Assert.True(renderable.ReceiveShadows);
+        Assert.Equal(1f, renderable.LodBias);
         Assert.Equal(RenderingMode.Opaque, renderable.Mode);
+    }
+
+    [Fact]
+    public void ObjectInitializer_KeepsDefaultsForOmittedMembers()
+    {
+        var renderable = new Renderable { MaterialId = 7 };
+
+        Assert.Equal(7u, renderable.MaterialId);
+        Assert.True(renderable.IsVisible);
+        Assert.True(renderable.CastShadows);
     }
 
     [Fact]

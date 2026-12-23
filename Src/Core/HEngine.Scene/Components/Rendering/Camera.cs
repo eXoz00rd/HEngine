@@ -20,6 +20,10 @@ public struct Camera : IComponent {
     public int CullingMask;
     public float Depth;
 
+    public Camera() : this(MathF.PI / 4f)
+    {
+    }
+
     public Camera(float fov = MathF.PI / 4f, float near = 0.1f, float far = 1000f, float aspect = 16f / 9f)
     {
         FieldOfView = fov;
