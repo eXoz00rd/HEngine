@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using HEngine.Rendering.DirectX12;
 using Silk.NET.Core.Native;
 using Silk.NET.Direct3D12;
-using Silk.NET.DXGI;
 using Range = Silk.NET.Direct3D12.Range;
 
 namespace HEngine.Rendering.Direct3D12.Resources;
@@ -70,49 +69,10 @@ public sealed class FrameUploadBuffer : IDisposable
         _disposed = true;
     }
 
-    private unsafe UploadPage CreatePage(ulong size)
+    private UploadPage CreatePage(ulong size)
     {
-        var heapProps = new HeapProperties
-        {
-            Type = HeapType.Upload,
-            CPUPageProperty = CpuPageProperty.Unknown,
-            MemoryPoolPreference = MemoryPool.Unknown
-        };
-
-        var resourceDesc = new ResourceDesc
-        {
-            Dimension = ResourceDimension.Buffer,
-            Alignment = 0,
-            Width = size,
-            Height = 1,
-            DepthOrArraySize = 1,
-            MipLevels = 1,
-            Format = Format.FormatUnknown,
-            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
-            Layout = TextureLayout.LayoutRowMajor,
-            Flags = ResourceFlags.None
-        };
-
-        var result = _device.CreateCommittedResource(
-            in heapProps,
-            HeapFlags.None,
-            in resourceDesc,
-            ResourceStates.GenericRead,
-            null,
-            out ComPtr<ID3D12Resource> resource);
-
-        if (result < 0)
-            throw new InvalidOperationException($"Failed to create frame upload page. HRESULT: {result:X8}");
-
-        void* cpuAddress;
-        result = resource.Map(0u, (Range*)null, &cpuAddress);
-        if (result < 0)
-        {
-            resource.Dispose();
-            throw new InvalidOperationException($"Failed to map frame upload page. HRESULT: {result:X8}");
-        }
-
-        return new UploadPage(resource, (nint)cpuAddress, resource.GetGPUVirtualAddress());
+        var resource = UploadHeapBuffer.CreateMapped(_device, size, out var cpuAddress);
+        return new UploadPage(resource, cpuAddress, resource.GetGPUVirtualAddress());
     }
 
     private readonly record struct UploadPage(ComPtr<ID3D12Resource> Resource, nint CpuAddress, ulong GpuAddress);

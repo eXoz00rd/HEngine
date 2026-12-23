@@ -269,7 +269,7 @@ public sealed class DemoScene
         _worldManager.AddComponent(skyEntity, new Transform
         {
             Position = new Vector3(0, 45, 0),
-            Rotation = Quaternion.Identity,
+            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI),
             Scale = new Vector3(200, 1, 200)
         });
         _worldManager.AddComponent(skyEntity, new Mesh
@@ -283,7 +283,7 @@ public sealed class DemoScene
         _worldManager.AddComponent(backWallEntity, new Transform
         {
             Position = new Vector3(0, 22.5f, -50),
-            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f),
+            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f),
             Scale = new Vector3(100, 1, 1)
         });
         _worldManager.AddComponent(backWallEntity, new Mesh
@@ -297,7 +297,7 @@ public sealed class DemoScene
         _worldManager.AddComponent(leftWallEntity, new Transform
         {
             Position = new Vector3(-30, 10, 0),
-            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f),
+            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f),
             Scale = new Vector3(1, 1, 60)
         });
         _worldManager.AddComponent(leftWallEntity, new Mesh
@@ -311,7 +311,7 @@ public sealed class DemoScene
         _worldManager.AddComponent(rightWallEntity, new Transform
         {
             Position = new Vector3(30, 10, 0),
-            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, -MathF.PI / 2f),
+            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f),
             Scale = new Vector3(1, 1, 60)
         });
         _worldManager.AddComponent(rightWallEntity, new Mesh

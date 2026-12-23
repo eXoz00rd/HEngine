@@ -43,7 +43,7 @@ namespace HEngine.Core.Tests.Rendering
             }
         }
 
-        [Fact(DisplayName = "CreateSphere triangles are non-degenerate and face normals align with vertex normals (up to sign)")]
+        [Fact(DisplayName = "CreateSphere triangles are non-degenerate and face outward")]
         public void CreateSphere_Triangles_NonDegenerate_And_Aligned()
         {
             int segments = 6;
@@ -69,7 +69,7 @@ namespace HEngine.Core.Tests.Rendering
                 var avgNormal = Vector3.Normalize((vertices[i0].Normal + vertices[i1].Normal + vertices[i2].Normal) / 3f);
                 var crossDir = Vector3.Normalize(cross);
                 
-                Assert.True(System.MathF.Abs(Vector3.Dot(crossDir, avgNormal)) > 0.9f);
+                Assert.True(Vector3.Dot(crossDir, avgNormal) > 0.9f);
             }
         }
 

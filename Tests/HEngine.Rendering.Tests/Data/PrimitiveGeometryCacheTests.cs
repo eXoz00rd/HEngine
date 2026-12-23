@@ -1,3 +1,4 @@
+using System.Numerics;
 using HEngine.Rendering.Data;
 using Xunit;
 
@@ -33,6 +34,26 @@ public class PrimitiveGeometryCacheTests
 
         Assert.NotEmpty(vertices);
         Assert.NotEmpty(indices);
+    }
+
+    [Theory(DisplayName = "Every triangle of every primitive is counter-clockwise seen from outside")]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    [InlineData(3u)]
+    public void Get_ProducesCounterClockwiseTriangles(uint vertexArrayId)
+    {
+        var (vertices, indices) = PrimitiveGeometryCache.Get(vertexArrayId);
+
+        for (var i = 0; i < indices.Length; i += 3)
+        {
+            var a = vertices[indices[i]];
+            var b = vertices[indices[i + 1]];
+            var c = vertices[indices[i + 2]];
+
+            var faceNormal = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
+
+            Assert.True(Vector3.Dot(faceNormal, a.Normal + b.Normal + c.Normal) > 0f, $"Triangle {i / 3} faces inward");
+        }
     }
 
     [Fact(DisplayName = "Get throws for an unsupported primitive id instead of silently substituting a cube")]
