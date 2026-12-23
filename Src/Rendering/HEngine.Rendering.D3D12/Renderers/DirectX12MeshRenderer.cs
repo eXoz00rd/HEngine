@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using HEngine.Core.Rendering.Contracts;
 using HEngine.Core.Rendering.Data;
 using HEngine.Rendering.Data;
+using HEngine.Rendering.Direct3D12.Resources;
 using HEngine.Rendering.DirectX12;
 using HEngine.Rendering.Enums;
 using HEngine.Rendering.Managers;
@@ -21,8 +22,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
     private DirectX12MeshShaderManager? _shaderManager;
     private DirectX12MeshPipelineManager? _pipelineManager;
     private ShaderFileLoader? _shaderFileLoader;
-    private ComPtr<ID3D12Resource> _vertexBuffer;
-    private ComPtr<ID3D12Resource> _indexBuffer;
+    private FrameUploadBuffer? _geometryBuffer;
     private ComPtr<ID3D12Resource> _sceneConstantBuffer;
     private ComPtr<ID3D12Resource> _materialConstantBuffer;
     private ComPtr<ID3D12Resource> _lightConstantBuffer;
@@ -96,8 +96,6 @@ public sealed class DirectX12MeshRenderer : IDisposable
             _pipelineManager = new DirectX12MeshPipelineManager();
             _pipelineManager.Initialize(_device, _shaderManager);
 
-            CreateVertexBuffer();
-            CreateIndexBuffer();
             CreateSceneConstantBuffer();
             CreateMaterialConstantBuffer();
             CreateLightConstantBuffer();
@@ -161,8 +159,9 @@ public sealed class DirectX12MeshRenderer : IDisposable
         var materialAddress = UpdateMaterialConstantBuffer(material);
         var lightAddress = UpdateLightConstantBuffer(lights);
 
-        UpdateVertexBuffer(vertices);
-        UpdateIndexBuffer(indices);
+        _geometryBuffer ??= new FrameUploadBuffer(_device, _commandQueue);
+        var vertexAddress = _geometryBuffer.Upload(vertices);
+        var indexAddress = _geometryBuffer.Upload(indices);
 
         var commandList = _commandQueue.CommandList;
 
@@ -212,7 +211,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
 
         var vertexBufferView = new VertexBufferView
         {
-            BufferLocation = _vertexBuffer.GetGPUVirtualAddress(),
+            BufferLocation = vertexAddress,
             StrideInBytes = Vertex3D.GetStride(),
             SizeInBytes = Vertex3D.GetStride() * (uint)vertices.Length
         };
@@ -221,7 +220,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
 
         var indexBufferView = new IndexBufferView
         {
-            BufferLocation = _indexBuffer.GetGPUVirtualAddress(),
+            BufferLocation = indexAddress,
             SizeInBytes = sizeof(uint) * (uint)indices.Length,
             Format = Format.FormatR32Uint
         };
@@ -239,86 +238,6 @@ public sealed class DirectX12MeshRenderer : IDisposable
     {
         _currentDrawCallIndex = 0;
         _useHdrRenderTarget = useHdrRenderTarget;
-    }
-
-    private void CreateVertexBuffer()
-    {
-        var bufferSize = Vertex3D.GetStride() * MaxVertices;
-
-        var heapProps = new HeapProperties
-        {
-            Type = HeapType.Upload,
-            CPUPageProperty = CpuPageProperty.Unknown,
-            MemoryPoolPreference = MemoryPool.Unknown
-        };
-
-        var resourceDesc = new ResourceDesc
-        {
-            Dimension = ResourceDimension.Buffer,
-            Alignment = 0,
-            Width = bufferSize,
-            Height = 1,
-            DepthOrArraySize = 1,
-            MipLevels = 1,
-            Format = Format.FormatUnknown,
-            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
-            Layout = TextureLayout.LayoutRowMajor,
-            Flags = ResourceFlags.None
-        };
-
-        unsafe
-        {
-            var result = _device.CreateCommittedResource(
-                in heapProps,
-                HeapFlags.None,
-                in resourceDesc,
-                ResourceStates.GenericRead,
-                null,
-                out _vertexBuffer);
-
-            if (result < 0)
-                throw new Exception($"Failed to create mesh vertex buffer. HRESULT: {result:X8}");
-        }
-    }
-
-    private void CreateIndexBuffer()
-    {
-        var bufferSize = (ulong)(sizeof(uint) * MaxIndices);
-
-        var heapProps = new HeapProperties
-        {
-            Type = HeapType.Upload,
-            CPUPageProperty = CpuPageProperty.Unknown,
-            MemoryPoolPreference = MemoryPool.Unknown
-        };
-
-        var resourceDesc = new ResourceDesc
-        {
-            Dimension = ResourceDimension.Buffer,
-            Alignment = 0,
-            Width = bufferSize,
-            Height = 1,
-            DepthOrArraySize = 1,
-            MipLevels = 1,
-            Format = Format.FormatUnknown,
-            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
-            Layout = TextureLayout.LayoutRowMajor,
-            Flags = ResourceFlags.None
-        };
-
-        unsafe
-        {
-            var result = _device.CreateCommittedResource(
-                in heapProps,
-                HeapFlags.None,
-                in resourceDesc,
-                ResourceStates.GenericRead,
-                null,
-                out _indexBuffer);
-
-            if (result < 0)
-                throw new Exception($"Failed to create mesh index buffer. HRESULT: {result:X8}");
-        }
     }
 
     private unsafe void CreateSceneConstantBuffer()
@@ -529,42 +448,6 @@ public sealed class DirectX12MeshRenderer : IDisposable
         return _lightConstantBuffer.GetGPUVirtualAddress() + (ulong)offset;
     }
 
-    private void UpdateVertexBuffer(ReadOnlySpan<Vertex3D> vertices)
-    {
-        unsafe
-        {
-            void* mappedData;
-            var result = _vertexBuffer.Map(0u, (Range*)null, &mappedData);
-            if (result < 0)
-                throw new Exception($"Failed to map mesh vertex buffer. HRESULT: {result:X8}");
-
-            var vertexSize = (int)Vertex3D.GetStride();
-            var dst = new Span<byte>(mappedData, vertexSize * vertices.Length);
-
-            MemoryMarshal.AsBytes(vertices).CopyTo(dst);
-
-            _vertexBuffer.Unmap(0u, (Range*)null);
-        }
-    }
-
-    private void UpdateIndexBuffer(ReadOnlySpan<uint> indices)
-    {
-        unsafe
-        {
-            void* mappedData;
-            var result = _indexBuffer.Map(0u, (Range*)null, &mappedData);
-            if (result < 0)
-                throw new Exception($"Failed to map mesh index buffer. HRESULT: {result:X8}");
-
-            var indexSize = sizeof(uint);
-            var dst = new Span<byte>(mappedData, indexSize * indices.Length);
-
-            MemoryMarshal.AsBytes(indices).CopyTo(dst);
-
-            _indexBuffer.Unmap(0u, (Range*)null);
-        }
-    }
-
     public void Dispose()
     {
         if (_disposed)
@@ -602,8 +485,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
         _lightConstantBuffer.Dispose();
         _materialConstantBuffer.Dispose();
         _sceneConstantBuffer.Dispose();
-        _indexBuffer.Dispose();
-        _vertexBuffer.Dispose();
+        _geometryBuffer?.Dispose();
         _pipelineManager?.Dispose();
         _shaderManager?.Dispose();
         _shaderFileLoader?.Dispose();
