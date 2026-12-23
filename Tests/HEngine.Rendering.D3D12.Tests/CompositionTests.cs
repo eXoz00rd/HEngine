@@ -1,9 +1,11 @@
 using System.Linq;
 using System.Numerics;
+using HEngine.Assets.Assets;
 using HEngine.Runtime.Configuration;
 using HEngine.Runtime.Extensions;
 using HEngine.Core.Managers;
 using HEngine.Core.Rendering.Contracts;
+using HEngine.Core.Rendering.Data;
 using HEngine.Core.Systems;
 using HEngine.Rendering;
 using HEngine.Rendering.Configuration;
@@ -182,8 +184,8 @@ namespace HEngine.Rendering.D3D12.Tests
             Assert.IsType<RenderingSystem>(provider.GetRequiredService<IRenderingSystem>());
         }
 
-        [Fact(DisplayName = "Scene systems are added to the production world, so the SystemManager driven by the game loop ticks them")]
-        public void Composition_Adds_Scene_Systems_To_The_World()
+        [Fact(DisplayName = "Module systems are added to the production world, so the SystemManager driven by the game loop ticks them")]
+        public void Composition_Adds_Module_Systems_To_The_World()
         {
             using var provider = BuildProductionServiceCollection().BuildServiceProvider();
 
@@ -192,7 +194,41 @@ namespace HEngine.Rendering.D3D12.Tests
             Assert.True(world.HasSystem<FreeCameraSystem>());
             Assert.True(world.HasSystem<TransformHierarchySystem>());
             Assert.True(world.HasSystem<FrustumCullingSystem>());
-            Assert.Equal(3, provider.GetRequiredService<SystemManager>().GetSystemCount());
+            Assert.True(world.HasSystem<MeshAssetLoadingSystem>());
+            Assert.Equal(4, provider.GetRequiredService<SystemManager>().GetSystemCount());
+        }
+
+        [Fact(DisplayName = "A mesh file imported through the production AssetManager is loaded by ticking the world")]
+        public async Task Composition_Loads_Mesh_File_When_The_World_Ticks()
+        {
+            var meshPath = Path.Combine(Path.GetTempPath(), $"HEngineComposition_{Guid.NewGuid()}.mesh");
+            var vertex = new Vertex3D(Vector3.Zero, Vector3.UnitY, Vector2.Zero, Vector4.One);
+            SimpleMeshFormat.Save(meshPath, [vertex, vertex, vertex], [0, 1, 2]);
+
+            try
+            {
+                using var provider = BuildProductionServiceCollection().BuildServiceProvider();
+                var world = provider.GetRequiredService<WorldManager>();
+                var assetManager = provider.GetRequiredService<AssetManager>();
+                var entity = world.CreateEntity();
+                world.AddComponent(entity, new MeshAsset(assetManager.Import(meshPath)));
+
+                for (var i = 0; i < 100 && !world.GetComponent<MeshAsset>(entity).IsLoaded; i++)
+                {
+                    world.Update(0.016f);
+                    await Task.Delay(20);
+                }
+
+                var asset = world.GetComponent<MeshAsset>(entity);
+                Assert.Null(asset.ErrorMessage);
+                Assert.True(asset.IsLoaded);
+                Assert.Equal(3, asset.Vertices!.Length);
+                Assert.Same(assetManager, provider.GetRequiredService<AssetManager>());
+            }
+            finally
+            {
+                File.Delete(meshPath);
+            }
         }
 
         [Fact(DisplayName = "SceneSerializer and ComponentSerializerRegistry resolve from the production container as shared singletons")]

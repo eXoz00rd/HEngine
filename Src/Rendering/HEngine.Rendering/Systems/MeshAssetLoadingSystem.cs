@@ -1,71 +1,38 @@
-using System.Collections.Concurrent;
 using HEngine.Assets.Assets;
 using HEngine.Core.Contracts;
 using HEngine.Core.Managers;
 using HEngine.Core.Primitives;
-using HEngine.ECS.Queries;
-using HEngine.Rendering.Assets;
 using HEngine.Rendering.Components;
 
 namespace HEngine.Rendering.Systems;
 
 public class MeshAssetLoadingSystem : ISystem
 {
+    private readonly AssetManager _assetManager;
+    private readonly Dictionary<Entity, PendingLoad> _pendingLoads = new();
+    private readonly List<Entity> _completedLoads = [];
     private WorldManager? _world;
-    private AssetManager? _assetManager;
-    private QueryBuilder? _queryBuilder;
-    private readonly ConcurrentDictionary<Entity, Task> _loadingTasks = new();
-    private readonly object _updateLock = new();
     private bool _disposed;
 
-    public AssetManager? AssetManager => _assetManager;
+    public MeshAssetLoadingSystem(AssetManager assetManager)
+    {
+        _assetManager = assetManager ?? throw new ArgumentNullException(nameof(assetManager));
+    }
 
     public void Initialize(WorldManager world)
     {
         _world = world ?? throw new ArgumentNullException(nameof(world));
-        _queryBuilder = new QueryBuilder(world.ComponentManager, world.EntityManager);
-        _assetManager = new AssetManager(LoadMeshFile);
-    }
-
-    private static Task<LoadedMesh> LoadMeshFile(string path)
-    {
-        var (vertices, indices) = SimpleMeshFormat.Load(path);
-        return Task.FromResult(new LoadedMesh(vertices, indices));
-    }
-
-    public void Initialize(WorldManager world, AssetManager assetManager)
-    {
-        _world = world ?? throw new ArgumentNullException(nameof(world));
-        _assetManager = assetManager ?? throw new ArgumentNullException(nameof(assetManager));
-        _queryBuilder = new QueryBuilder(world.ComponentManager, world.EntityManager);
     }
 
     public void Update(float deltaTime)
     {
-        if (_disposed || _world == null || _queryBuilder == null || _assetManager == null)
+        if (_disposed || _world == null)
             return;
 
-        var query = _queryBuilder.With<MeshAsset>();
+        if (_pendingLoads.Count > 0)
+            ApplyCompletedLoads(_world);
 
-        foreach (var (entity, meshAsset) in query)
-        {
-            if (meshAsset.LoadState == AssetLoadState.NotLoaded && !_loadingTasks.ContainsKey(entity))
-            {
-                lock (_updateLock)
-                {
-                    if (_world.HasComponent<MeshAsset>(entity))
-                    {
-                        ref var asset = ref _world.GetComponent<MeshAsset>(entity);
-                        asset.LoadState = AssetLoadState.Loading;
-                    }
-                }
-
-                var task = LoadMeshAsync(entity, meshAsset.AssetId);
-                _loadingTasks[entity] = task;
-            }
-        }
-
-        CleanupCompletedTasks();
+        StartRequestedLoads(_world);
     }
 
     public void Dispose()
@@ -73,58 +40,65 @@ public class MeshAssetLoadingSystem : ISystem
         if (_disposed)
             return;
 
-        Task.WaitAll(_loadingTasks.Values.ToArray(), TimeSpan.FromSeconds(5));
-        _loadingTasks.Clear();
-
-        _assetManager?.Dispose();
+        _pendingLoads.Clear();
+        _completedLoads.Clear();
         _world = null;
-        _queryBuilder = null;
-        _assetManager = null;
         _disposed = true;
     }
 
-    private async Task LoadMeshAsync(Entity entity, AssetId assetId)
+    private void StartRequestedLoads(WorldManager world)
     {
-        try
+        foreach (var item in world.CreateQuery<MeshAsset>())
         {
-            var mesh = await _assetManager!.LoadMeshAsync(assetId);
+            ref var asset = ref item.Component1;
 
-            lock (_updateLock)
-            {
-                if (_world != null && _world.HasComponent<MeshAsset>(entity))
-                {
-                    ref var asset = ref _world.GetComponent<MeshAsset>(entity);
-                    asset.Vertices = mesh.Vertices;
-                    asset.Indices = mesh.Indices;
-                    asset.LoadState = AssetLoadState.Loaded;
-                    asset.ErrorMessage = null;
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            lock (_updateLock)
-            {
-                if (_world != null && _world.HasComponent<MeshAsset>(entity))
-                {
-                    ref var asset = ref _world.GetComponent<MeshAsset>(entity);
-                    asset.LoadState = AssetLoadState.Failed;
-                    asset.ErrorMessage = ex.Message;
-                }
-            }
+            if (asset.LoadState != AssetLoadState.NotLoaded || _pendingLoads.ContainsKey(item.Entity))
+                continue;
+
+            asset.LoadState = AssetLoadState.Loading;
+            _pendingLoads[item.Entity] = new PendingLoad(asset.AssetId, _assetManager.LoadMeshAsync(asset.AssetId));
         }
     }
 
-    private void CleanupCompletedTasks()
+    private void ApplyCompletedLoads(WorldManager world)
     {
-        var completedEntities = _loadingTasks
-            .Where(kvp => kvp.Value.IsCompleted)
-            .Select(kvp => kvp.Key)
-            .ToList();
+        _completedLoads.Clear();
 
-        foreach (var entity in completedEntities)
+        foreach (var (entity, pending) in _pendingLoads)
         {
-            _loadingTasks.TryRemove(entity, out _);
+            if (!pending.Task.IsCompleted)
+                continue;
+
+            _completedLoads.Add(entity);
+            ApplyResult(world, entity, pending);
         }
+
+        foreach (var entity in _completedLoads)
+            _pendingLoads.Remove(entity);
     }
+
+    private static void ApplyResult(WorldManager world, Entity entity, PendingLoad pending)
+    {
+        if (!world.HasComponent<MeshAsset>(entity))
+            return;
+
+        ref var asset = ref world.GetComponent<MeshAsset>(entity);
+        if (asset.LoadState != AssetLoadState.Loading || !asset.AssetId.Equals(pending.AssetId))
+            return;
+
+        if (!pending.Task.IsCompletedSuccessfully)
+        {
+            asset.LoadState = AssetLoadState.Failed;
+            asset.ErrorMessage = pending.Task.Exception?.GetBaseException().Message ?? "Mesh load was cancelled.";
+            return;
+        }
+
+        var mesh = pending.Task.Result;
+        asset.Vertices = mesh.Vertices;
+        asset.Indices = mesh.Indices;
+        asset.LoadState = AssetLoadState.Loaded;
+        asset.ErrorMessage = null;
+    }
+
+    private readonly record struct PendingLoad(AssetId AssetId, Task<LoadedMesh> Task);
 }

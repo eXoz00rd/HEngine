@@ -1,7 +1,7 @@
 using System.Numerics;
 using HEngine.Core.Rendering.Data;
 
-namespace HEngine.Rendering.Assets;
+namespace HEngine.Assets.Assets;
 
 public struct MeshFileHeader
 {

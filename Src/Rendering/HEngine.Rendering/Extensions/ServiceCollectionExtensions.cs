@@ -1,5 +1,6 @@
 using HEngine.Core.Managers;
 using HEngine.Core.Rendering.Contracts;
+using HEngine.ECS.Extensions;
 using HEngine.Rendering.Batches;
 using HEngine.Rendering.Configuration;
 using HEngine.Rendering.Contracts;
@@ -31,6 +32,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ISpriteRenderingSystem, SpriteRenderingSystem>();
         services.AddSingleton<IMeshRenderingSystem, MeshRenderingSystem>();
         services.AddSingleton<IRenderingSystem, RenderingSystem>();
+
+        services.AddHEngineSystem<MeshAssetLoadingSystem>(priority: 0);
 
         services.AddSingleton<MaterialManager>();
         services.AddSingleton<MaterialLibrary>();
