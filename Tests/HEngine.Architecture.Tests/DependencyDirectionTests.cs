@@ -38,10 +38,8 @@ public class DependencyDirectionTests
     {
         Assert.Equal(LayerByModule.Keys.OrderBy(name => name), ModuleProjectPaths.Keys.OrderBy(name => name));
 
-        var otherProjects = Directory.EnumerateFiles(RepoRoot, "*.csproj", SearchOption.AllDirectories)
-            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                        && !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                        && !string.Equals(path, OwnProjectFile, StringComparison.OrdinalIgnoreCase));
+        var otherProjects = RepositoryProjects.Enumerate(RepoRoot)
+            .Where(path => !string.Equals(path, OwnProjectFile, StringComparison.OrdinalIgnoreCase));
 
         foreach (var project in otherProjects)
         {

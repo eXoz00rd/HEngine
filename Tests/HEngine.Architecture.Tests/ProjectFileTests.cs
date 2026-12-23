@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using HEngine.Architecture.Tests;
 
 namespace HEngine.Core.Tests.Build;
 
@@ -10,14 +11,8 @@ public class ProjectFileTests
         var repoRoot = FindRepoRoot();
         var violations = new List<string>();
 
-        foreach (var csprojPath in Directory.EnumerateFiles(repoRoot, "*.csproj", SearchOption.AllDirectories))
+        foreach (var csprojPath in RepositoryProjects.Enumerate(repoRoot))
         {
-            var relativeSegments = Path.GetRelativePath(repoRoot, csprojPath)
-                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-            if (relativeSegments.Contains("bin") || relativeSegments.Contains("obj"))
-                continue;
-
             var projectDirectory = Path.GetDirectoryName(csprojPath)!;
             var document = XDocument.Load(csprojPath);
 
