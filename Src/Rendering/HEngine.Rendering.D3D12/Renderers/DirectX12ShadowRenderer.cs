@@ -105,8 +105,8 @@ public sealed class DirectX12ShadowRenderer : IShadowRenderer, IDisposable
             return;
         }
 
-        var vertexAddress = _geometryBuffer.Upload(vertices);
-        var indexAddress = _geometryBuffer.Upload(indices);
+        var vertexAddress = _geometryBuffer.UploadGeometry(vertices);
+        var indexAddress = _geometryBuffer.UploadGeometry(indices);
 
         var commandList = _commandQueue.CommandList;
 

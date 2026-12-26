@@ -10,7 +10,6 @@ using HEngine.Rendering.Managers;
 using Silk.NET.Core.Native;
 using Silk.NET.Direct3D12;
 using Silk.NET.DXGI;
-using Range = Silk.NET.Direct3D12.Range;
 
 namespace HEngine.Rendering.Renderers;
 
@@ -22,15 +21,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
     private DirectX12MeshShaderManager? _shaderManager;
     private DirectX12MeshPipelineManager? _pipelineManager;
     private ShaderFileLoader? _shaderFileLoader;
-    private FrameUploadBuffer? _geometryBuffer;
-    private ComPtr<ID3D12Resource> _sceneConstantBuffer;
-    private ComPtr<ID3D12Resource> _materialConstantBuffer;
-    private ComPtr<ID3D12Resource> _lightConstantBuffer;
-    private ComPtr<ID3D12Resource> _shadowConstantBuffer;
-    private unsafe void* _sceneConstantBufferMapped;
-    private unsafe void* _materialConstantBufferMapped;
-    private unsafe void* _lightConstantBufferMapped;
-    private unsafe void* _shadowConstantBufferMapped;
+    private FrameUploadBuffer? _uploadBuffer;
     private ShadowMapManager? _shadowMapManager;
     private bool _useShadows;
     private TextureManager? _textureManager;
@@ -38,7 +29,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
     private uint _srvIncrementSize;
     private const int MaxDrawCalls = 1024;
     private const int MaterialTextureSlotCount = 5;
-    private const int MeshSrvHeapSize = MaxDrawCalls * MaterialTextureSlotCount + 1;
+    private readonly FrameDescriptorSlots _srvSlots = new(DirectX12CommandQueue.FrameCount, MaxDrawCalls, MaterialTextureSlotCount);
     private int _currentDrawCallIndex;
     private bool _disposed;
     private bool _gpuResourcesCreated;
@@ -94,13 +85,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
             _pipelineManager = new DirectX12MeshPipelineManager();
             _pipelineManager.Initialize(_device, _shaderManager);
 
-            CreateSceneConstantBuffer();
-            CreateMaterialConstantBuffer();
-            CreateLightConstantBuffer();
             CreateMeshSrvHeap();
-
-            if (useShadows)
-                CreateShadowConstantBuffer();
 
             _gpuResourcesCreated = true;
         }
@@ -153,13 +138,12 @@ public sealed class DirectX12MeshRenderer : IDisposable
         Matrix4x4.Invert(modelMatrix, out var invWorld);
         var normalMatrix = Matrix4x4.Transpose(invWorld);
 
-        var sceneAddress = UpdateSceneConstantBuffer(modelMatrix, view, proj, normalMatrix, context);
-        var materialAddress = UpdateMaterialConstantBuffer(material);
-        var lightAddress = UpdateLightConstantBuffer(lights);
-
-        _geometryBuffer ??= new FrameUploadBuffer(_device, _commandQueue);
-        var vertexAddress = _geometryBuffer.Upload(vertices);
-        var indexAddress = _geometryBuffer.Upload(indices);
+        _uploadBuffer ??= new FrameUploadBuffer(_device, _commandQueue);
+        var sceneAddress = UploadSceneConstants(_uploadBuffer, modelMatrix, view, proj, normalMatrix);
+        var materialAddress = UploadMaterialConstants(_uploadBuffer, material);
+        var lightAddress = UploadLightConstants(_uploadBuffer, lights);
+        var vertexAddress = _uploadBuffer.UploadGeometry(vertices);
+        var indexAddress = _uploadBuffer.UploadGeometry(indices);
 
         var commandList = _commandQueue.CommandList;
 
@@ -169,7 +153,8 @@ public sealed class DirectX12MeshRenderer : IDisposable
         commandList.SetGraphicsRootConstantBufferView(1, materialAddress);
         commandList.SetGraphicsRootConstantBufferView(2, lightAddress);
 
-        var materialSlotBase = 1 + _currentDrawCallIndex * MaterialTextureSlotCount;
+        var frameIndex = _commandQueue.CurrentFrameIndex;
+        var materialSlotBase = _srvSlots.GetDrawSlot(frameIndex, _currentDrawCallIndex);
 
         var resolvedDiffuseHandle = diffuseTextureHandle >= 0 ? diffuseTextureHandle : _textureManager!.DefaultWhiteTexture;
         var resolvedNormalHandle = normalTextureHandle >= 0 ? normalTextureHandle : _textureManager!.DefaultNormalTexture;
@@ -191,9 +176,10 @@ public sealed class DirectX12MeshRenderer : IDisposable
         {
             if (_shadowMapManager is { IsInitialized: true, HasShadowData: true })
             {
-                var shadowAddress = UpdateShadowConstantBuffer();
-                _shadowMapManager.WriteSrvTo(GetMeshSrvCpuHandle(0));
-                commandList.SetGraphicsRootDescriptorTable(3, GetMeshSrvGpuHandle(0));
+                var shadowAddress = UploadShadowConstants(_uploadBuffer, _shadowMapManager);
+                var shadowMapSlot = _srvSlots.GetSharedSlot(frameIndex);
+                _shadowMapManager.WriteSrvTo(GetMeshSrvCpuHandle(shadowMapSlot));
+                commandList.SetGraphicsRootDescriptorTable(3, GetMeshSrvGpuHandle(shadowMapSlot));
                 commandList.SetGraphicsRootConstantBufferView(4, shadowAddress);
             }
             else if (HasDirectionalLight(lights))
@@ -238,28 +224,6 @@ public sealed class DirectX12MeshRenderer : IDisposable
         _useHdrRenderTarget = useHdrRenderTarget;
     }
 
-    private unsafe void CreateSceneConstantBuffer()
-    {
-        CreateMappedConstantBuffer<PBRSceneConstants>(MaxDrawCalls, out _sceneConstantBuffer, out _sceneConstantBufferMapped);
-    }
-
-    private unsafe void CreateMaterialConstantBuffer()
-    {
-        CreateMappedConstantBuffer<PBRMaterialConstants>(MaxDrawCalls, out _materialConstantBuffer, out _materialConstantBufferMapped);
-    }
-
-    private unsafe void CreateLightConstantBuffer()
-    {
-        var alignedSize = (PBRLightLayout.TotalSize + 255) & ~255;
-        var totalSize = (ulong)(alignedSize * MaxDrawCalls);
-        CreateMappedRawBuffer(totalSize, out _lightConstantBuffer, out _lightConstantBufferMapped);
-    }
-
-    private unsafe void CreateShadowConstantBuffer()
-    {
-        CreateMappedConstantBuffer<ShadowCbuffer>(MaxDrawCalls, out _shadowConstantBuffer, out _shadowConstantBufferMapped);
-    }
-
     private void CreateMeshSrvHeap()
     {
         _srvIncrementSize = _device.GetDescriptorHandleIncrementSize(DescriptorHeapType.CbvSrvUav);
@@ -267,7 +231,7 @@ public sealed class DirectX12MeshRenderer : IDisposable
         var heapDesc = new DescriptorHeapDesc
         {
             Type = DescriptorHeapType.CbvSrvUav,
-            NumDescriptors = (uint)MeshSrvHeapSize,
+            NumDescriptors = (uint)_srvSlots.TotalCount,
             Flags = DescriptorHeapFlags.ShaderVisible,
             NodeMask = 0
         };
@@ -289,64 +253,9 @@ public sealed class DirectX12MeshRenderer : IDisposable
         return new GpuDescriptorHandle(start.Ptr + (ulong)(slot * (int)_srvIncrementSize));
     }
 
-    private unsafe void CreateMappedConstantBuffer<T>(int slotCount, out ComPtr<ID3D12Resource> buffer, out void* mapped) where T : unmanaged
+    private static ulong UploadSceneConstants(
+        FrameUploadBuffer uploadBuffer, Matrix4x4 world, Matrix4x4 view, Matrix4x4 proj, Matrix4x4 normalMatrix)
     {
-        var size = sizeof(T);
-        var alignedSize = (size + 255) & ~255;
-        var totalSize = (ulong)(alignedSize * slotCount);
-        CreateMappedRawBuffer(totalSize, out buffer, out mapped);
-    }
-
-    private unsafe void CreateMappedRawBuffer(ulong totalSize, out ComPtr<ID3D12Resource> buffer, out void* mapped)
-    {
-
-        var heapProps = new HeapProperties
-        {
-            Type = HeapType.Upload,
-            CPUPageProperty = CpuPageProperty.Unknown,
-            MemoryPoolPreference = MemoryPool.Unknown
-        };
-
-        var resourceDesc = new ResourceDesc
-        {
-            Dimension = ResourceDimension.Buffer,
-            Alignment = 0,
-            Width = totalSize,
-            Height = 1,
-            DepthOrArraySize = 1,
-            MipLevels = 1,
-            Format = Format.FormatUnknown,
-            SampleDesc = new SampleDesc { Count = 1, Quality = 0 },
-            Layout = TextureLayout.LayoutRowMajor,
-            Flags = ResourceFlags.None
-        };
-
-        buffer = default;
-        var result = _device.CreateCommittedResource(
-            in heapProps,
-            HeapFlags.None,
-            in resourceDesc,
-            ResourceStates.GenericRead,
-            null,
-            out buffer);
-
-        if (result < 0)
-            throw new Exception($"Failed to create constant buffer. HRESULT: {result:X8}");
-
-        void* mappedPtr;
-        result = buffer.Map(0u, (Range*)null, &mappedPtr);
-        if (result < 0)
-            throw new Exception($"Failed to map constant buffer. HRESULT: {result:X8}");
-
-        mapped = mappedPtr;
-    }
-
-    private unsafe ulong UpdateSceneConstantBuffer(
-        Matrix4x4 world, Matrix4x4 view, Matrix4x4 proj, Matrix4x4 normalMatrix, IRenderContext context)
-    {
-        var alignedSize = (sizeof(PBRSceneConstants) + 255) & ~255;
-        var offset = _currentDrawCallIndex * alignedSize;
-
         var cameraPos = Vector3.Zero;
         if (Matrix4x4.Invert(view, out var invView))
             cameraPos = new Vector3(invView.M41, invView.M42, invView.M43);
@@ -362,25 +271,16 @@ public sealed class DirectX12MeshRenderer : IDisposable
             Pad0 = 0f
         };
 
-        var destPtr = (byte*)_sceneConstantBufferMapped + offset;
-        MemoryMarshal.Write(new Span<byte>(destPtr, sizeof(PBRSceneConstants)), in constants);
-
-        return _sceneConstantBuffer.GetGPUVirtualAddress() + (ulong)offset;
+        return uploadBuffer.UploadConstants(new ReadOnlySpan<PBRSceneConstants>(in constants));
     }
 
-    private unsafe ulong UpdateMaterialConstantBuffer(Material? material)
+    private static ulong UploadMaterialConstants(FrameUploadBuffer uploadBuffer, Material? material)
     {
-        var alignedSize = (sizeof(PBRMaterialConstants) + 255) & ~255;
-        var offset = _currentDrawCallIndex * alignedSize;
-
         var constants = material is not null
             ? MaterialConstantsSerializer.ToGpu(material)
             : MaterialConstantsSerializer.Default();
 
-        var destPtr = (byte*)_materialConstantBufferMapped + offset;
-        MemoryMarshal.Write(new Span<byte>(destPtr, sizeof(PBRMaterialConstants)), in constants);
-
-        return _materialConstantBuffer.GetGPUVirtualAddress() + (ulong)offset;
+        return uploadBuffer.UploadConstants(new ReadOnlySpan<PBRMaterialConstants>(in constants));
     }
 
     private static bool HasDirectionalLight(LightData[]? lights)
@@ -395,26 +295,16 @@ public sealed class DirectX12MeshRenderer : IDisposable
         return false;
     }
 
-    private unsafe ulong UpdateShadowConstantBuffer()
+    private static ulong UploadShadowConstants(FrameUploadBuffer uploadBuffer, ShadowMapManager shadowMapManager)
     {
-        var alignedSize = (sizeof(ShadowCbuffer) + 255) & ~255;
-        var offset = _currentDrawCallIndex * alignedSize;
-
-        var constants = _shadowMapManager!.ShadowConstants;
-
-        var destPtr = (byte*)_shadowConstantBufferMapped + offset;
-        MemoryMarshal.Write(new Span<byte>(destPtr, sizeof(ShadowCbuffer)), in constants);
-
-        return _shadowConstantBuffer.GetGPUVirtualAddress() + (ulong)offset;
+        var constants = shadowMapManager.ShadowConstants;
+        return uploadBuffer.UploadConstants(new ReadOnlySpan<ShadowCbuffer>(in constants));
     }
 
-    private unsafe ulong UpdateLightConstantBuffer(LightData[]? lights)
+    private static ulong UploadLightConstants(FrameUploadBuffer uploadBuffer, LightData[]? lights)
     {
-        var alignedSize = (PBRLightLayout.TotalSize + 255) & ~255;
-        var offset = _currentDrawCallIndex * alignedSize;
-
-        var destPtr = (byte*)_lightConstantBufferMapped + offset;
-        new Span<byte>(destPtr, alignedSize).Clear();
+        Span<byte> constants = stackalloc byte[PBRLightLayout.TotalSize];
+        constants.Clear();
 
         var count = Math.Min(lights?.Length ?? 0, PBRLightLayout.MaxLights);
 
@@ -435,15 +325,15 @@ public sealed class DirectX12MeshRenderer : IDisposable
                     OuterConeAngle = l.OuterConeAngle,
                     Pad = Vector2.Zero
                 };
-                MemoryMarshal.Write(new Span<byte>(destPtr + i * sizeof(PBRLightGpu), sizeof(PBRLightGpu)), in gpuLight);
+                MemoryMarshal.Write(constants[(i * PBRLightLayout.LightStructSize)..], in gpuLight);
             }
         }
 
-        *(int*)(destPtr + PBRLightLayout.ActiveCountOffset) = count;
+        MemoryMarshal.Write(constants[PBRLightLayout.ActiveCountOffset..], in count);
         var ambient = new Vector3(0.03f, 0.03f, 0.03f);
-        MemoryMarshal.Write(new Span<byte>(destPtr + PBRLightLayout.AmbientColorOffset, sizeof(Vector3)), in ambient);
+        MemoryMarshal.Write(constants[PBRLightLayout.AmbientColorOffset..], in ambient);
 
-        return _lightConstantBuffer.GetGPUVirtualAddress() + (ulong)offset;
+        return uploadBuffer.UploadConstants<byte>(constants);
     }
 
     public void Dispose()
@@ -451,39 +341,8 @@ public sealed class DirectX12MeshRenderer : IDisposable
         if (_disposed)
             return;
 
-        unsafe
-        {
-            if (_sceneConstantBufferMapped != null)
-            {
-                _sceneConstantBuffer.Unmap(0u, (Range*)null);
-                _sceneConstantBufferMapped = null;
-            }
-
-            if (_materialConstantBufferMapped != null)
-            {
-                _materialConstantBuffer.Unmap(0u, (Range*)null);
-                _materialConstantBufferMapped = null;
-            }
-
-            if (_lightConstantBufferMapped != null)
-            {
-                _lightConstantBuffer.Unmap(0u, (Range*)null);
-                _lightConstantBufferMapped = null;
-            }
-
-            if (_shadowConstantBufferMapped != null)
-            {
-                _shadowConstantBuffer.Unmap(0u, (Range*)null);
-                _shadowConstantBufferMapped = null;
-            }
-        }
-
         _meshSrvHeap.Dispose();
-        _shadowConstantBuffer.Dispose();
-        _lightConstantBuffer.Dispose();
-        _materialConstantBuffer.Dispose();
-        _sceneConstantBuffer.Dispose();
-        _geometryBuffer?.Dispose();
+        _uploadBuffer?.Dispose();
         _pipelineManager?.Dispose();
         _shaderManager?.Dispose();
         _shaderFileLoader?.Dispose();

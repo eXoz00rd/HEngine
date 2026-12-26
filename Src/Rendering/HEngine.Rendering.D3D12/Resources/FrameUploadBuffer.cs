@@ -9,7 +9,8 @@ namespace HEngine.Rendering.Direct3D12.Resources;
 public sealed class FrameUploadBuffer : IDisposable
 {
     private const ulong PageSize = 1024 * 1024;
-    private const ulong Alignment = 16;
+    private const ulong GeometryAlignment = 16;
+    private const ulong ConstantAlignment = 256;
 
     private readonly ComPtr<ID3D12Device> _device;
     private readonly DirectX12CommandQueue _commandQueue;
@@ -27,27 +28,17 @@ public sealed class FrameUploadBuffer : IDisposable
             _pages[i] = [];
     }
 
-    public unsafe ulong Upload<T>(ReadOnlySpan<T> data) where T : unmanaged
+    public ulong UploadGeometry<T>(ReadOnlySpan<T> data) where T : unmanaged
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        if (_frameNumber != _commandQueue.FrameNumber)
-        {
-            _allocator.BeginFrame(_commandQueue.CurrentFrameIndex);
-            _frameNumber = _commandQueue.FrameNumber;
-        }
-
         var bytes = MemoryMarshal.AsBytes(data);
-        var allocation = _allocator.Allocate((ulong)bytes.Length, Alignment);
-        var framePages = _pages[_commandQueue.CurrentFrameIndex];
+        return Upload(bytes, (ulong)bytes.Length, GeometryAlignment);
+    }
 
-        if (allocation.PageIndex == framePages.Count)
-            framePages.Add(CreatePage(allocation.PageSize));
-
-        var page = framePages[allocation.PageIndex];
-        bytes.CopyTo(new Span<byte>((byte*)page.CpuAddress + allocation.Offset, bytes.Length));
-
-        return page.GpuAddress + allocation.Offset;
+    public ulong UploadConstants<T>(ReadOnlySpan<T> data) where T : unmanaged
+    {
+        var bytes = MemoryMarshal.AsBytes(data);
+        var size = ((ulong)bytes.Length + ConstantAlignment - 1) & ~(ConstantAlignment - 1);
+        return Upload(bytes, size, ConstantAlignment);
     }
 
     public unsafe void Dispose()
@@ -67,6 +58,28 @@ public sealed class FrameUploadBuffer : IDisposable
         }
 
         _disposed = true;
+    }
+
+    private unsafe ulong Upload(ReadOnlySpan<byte> bytes, ulong size, ulong alignment)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_frameNumber != _commandQueue.FrameNumber)
+        {
+            _allocator.BeginFrame(_commandQueue.CurrentFrameIndex);
+            _frameNumber = _commandQueue.FrameNumber;
+        }
+
+        var allocation = _allocator.Allocate(size, alignment);
+        var framePages = _pages[_commandQueue.CurrentFrameIndex];
+
+        if (allocation.PageIndex == framePages.Count)
+            framePages.Add(CreatePage(allocation.PageSize));
+
+        var page = framePages[allocation.PageIndex];
+        bytes.CopyTo(new Span<byte>((byte*)page.CpuAddress + allocation.Offset, bytes.Length));
+
+        return page.GpuAddress + allocation.Offset;
     }
 
     private UploadPage CreatePage(ulong size)

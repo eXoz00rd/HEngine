@@ -80,6 +80,21 @@ public class FramePageAllocatorTests
         Assert.Equal(new PageAllocation(0, 0, 256), allocator.Allocate(64, 16));
     }
 
+    [Fact(DisplayName = "Constants stay aligned to 256 bytes when mixed with geometry in one page")]
+    public void Constants_Stay_Aligned_Between_Geometry()
+    {
+        var allocator = new FramePageAllocator(frameCount: 1, pageSize: 4096);
+        allocator.BeginFrame(0);
+
+        var constants = allocator.Allocate(512, 256);
+        var geometry = allocator.Allocate(100, 16);
+        var nextConstants = allocator.Allocate(256, 256);
+
+        Assert.Equal(0ul, constants.Offset);
+        Assert.Equal(512ul, geometry.Offset);
+        Assert.Equal(768ul, nextConstants.Offset);
+    }
+
     [Theory(DisplayName = "BeginFrame rejects an index outside the configured frame count")]
     [InlineData(-1)]
     [InlineData(3)]
