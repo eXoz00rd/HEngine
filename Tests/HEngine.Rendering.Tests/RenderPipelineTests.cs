@@ -8,6 +8,8 @@ using HEngine.Core.Rendering.Data;
 using HEngine.Rendering;
 using HEngine.Rendering.Components;
 using HEngine.Rendering.Contracts;
+using HEngine.Rendering.Factories;
+using HEngine.Rendering.Managers;
 using HEngine.Rendering.PostProcessing;
 using HEngine.Rendering.Systems;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,8 +31,11 @@ namespace HEngine.Rendering.Tests
             IsInitialized = true;
         }
 
-        public void BeginFrame() { }
-        public void EndFrame() { }
+        public Func<bool> FrameStart { get; init; } = () => true;
+        public int EndFrameCallCount { get; private set; }
+
+        public bool BeginFrame() => FrameStart();
+        public void EndFrame() => EndFrameCallCount++;
         public void Clear(Vector4 clearColor) { }
         public void Present() { }
         public void PollEvents() { }
@@ -87,7 +92,7 @@ namespace HEngine.Rendering.Tests
 
         public void Initialize(int width, int height, string title) { }
         public void UpdateInput() { }
-        public void BeginRender() { }
+        public bool BeginRender() => true;
         public void EndRender() => EndRenderCallCount++;
         public void Clear(Vector4 clearColor) { }
         public void Present() { }
@@ -107,6 +112,15 @@ namespace HEngine.Rendering.Tests
         }
 
         public void Dispose() { }
+    }
+
+    file sealed class FakeRenderContextFactory : IRenderContextFactory
+    {
+        private readonly IRenderer _renderer;
+
+        public FakeRenderContextFactory(IRenderer renderer) => _renderer = renderer;
+
+        public IRenderContext Create() => new FakeRenderContext(_renderer);
     }
 
     file sealed class FakeRenderingSystem : IRenderingSystem
@@ -316,6 +330,55 @@ namespace HEngine.Rendering.Tests
             pipeline.RenderFrame();
 
             Assert.Equal((true, expectedResolves, 0), Assert.Single(overlays));
+        }
+
+        [Theory(DisplayName = "RenderFrame runs no pass and does not end a frame that never started")]
+        [InlineData(true, 1)]
+        [InlineData(false, 0)]
+        public void RenderFrame_RunsPasses_OnlyWhenFrameStarted(bool frameStarts, int expectedPasses)
+        {
+            var renderer = new FakeRenderer { FrameStart = () => frameStarts };
+            var overlays = 0;
+            var renderingSystem = new FakeRenderingSystem { OverlayRendered = () => overlays++ };
+            var postProcessContext = new NullPostProcessCommandContext(new FakeRenderContext(renderer));
+
+            CreatePipeline(renderer, renderingSystem, postProcessContext).RenderFrame();
+
+            Assert.Equal(frameStarts, renderingSystem.RenderCalled);
+            Assert.Equal(expectedPasses, postProcessContext.DrawCallCount);
+            Assert.Equal(expectedPasses, overlays);
+            Assert.Equal(expectedPasses, renderer.EndFrameCallCount);
+        }
+
+        [Fact(DisplayName = "RenderFrame reports a renderer that fails to begin a frame")]
+        public void RenderFrame_Throws_WhenBeginFrameFails()
+        {
+            var renderer = new FakeRenderer { FrameStart = () => throw new InvalidOperationException("device lost") };
+            var renderingSystem = new FakeRenderingSystem();
+            var pipeline = CreatePipeline(renderer, renderingSystem,
+                new NullPostProcessCommandContext(new FakeRenderContext(renderer)));
+
+            Assert.Throws<InvalidOperationException>(pipeline.RenderFrame);
+            Assert.False(renderingSystem.RenderCalled);
+        }
+
+        private static RenderPipeline CreatePipeline(IRenderer renderer, IRenderingSystem renderingSystem,
+            NullPostProcessCommandContext postProcessContext)
+        {
+            var world = new WorldManager(new SystemManager());
+            var lightingSystem = new LightingSystem();
+            lightingSystem.Initialize(world);
+            var shadowRenderingSystem = new ShadowRenderingSystem();
+            shadowRenderingSystem.Initialize(world);
+            var postProcessStack = new PostProcessStack();
+            postProcessStack.AddEffect(new ToneMappingEffect());
+            var renderManager = new RenderManager(renderer, new FakeRenderContextFactory(renderer),
+                new RenderingSettings(), NullLogger<RenderManager>.Instance);
+            renderManager.Initialize(1280, 720, "Test");
+
+            return new RenderPipeline(renderManager, renderingSystem, world, lightingSystem, shadowRenderingSystem,
+                new ShadowSettings { Enabled = false }, postProcessStack, postProcessContext,
+                NullLogger<RenderPipeline>.Instance);
         }
 
         private static bool MatricesEqual(in Matrix4x4 a, in Matrix4x4 b, float eps = 1e-5f)

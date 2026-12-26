@@ -351,20 +351,8 @@ public class DirectX12Device : IGraphicsDevice
             {
                 _logger.LogInformation("Window closing");
             }
-
-            Stop();
         };
 
         return window;
-    }
-
-    private void Stop()
-    {
-        _initialized = false;
-
-        if (_logger.IsEnabled(LogLevel.Information))
-        {
-            _logger.LogInformation("DirectX12Device stopped");
-        }
     }
 }

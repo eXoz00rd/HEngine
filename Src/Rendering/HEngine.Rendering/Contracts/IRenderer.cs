@@ -9,7 +9,7 @@ public interface IRenderer : IDisposable
     bool ShouldClose { get; }
 
     void Initialize(int width, int height, string title);
-    void BeginFrame();
+    bool BeginFrame();
     void EndFrame();
     void Clear(Vector4 clearColor);
     void Present();

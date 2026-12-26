@@ -32,9 +32,7 @@ file sealed class NullRenderer : IRenderer
     {
     }
 
-    public void BeginFrame()
-    {
-    }
+    public bool BeginFrame() => true;
 
     public void EndFrame()
     {

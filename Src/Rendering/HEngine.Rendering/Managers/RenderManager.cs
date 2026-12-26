@@ -102,9 +102,9 @@ public class RenderManager : IRenderManagerContext
         }
     }
 
-    public void BeginRender()
+    public bool BeginRender()
     {
-        if (!CanRender) return;
+        if (!CanRender) return false;
 
         try
         {
@@ -113,9 +113,7 @@ public class RenderManager : IRenderManagerContext
             if (_logger.IsEnabled(LogLevel.Debug))
                 _logger.LogDebug(RenderLogEvents.BeginFrame, "BeginFrame");
             
-            _renderer.BeginFrame();
-
-            if (_renderContext == null) return;
+            if (_renderContext == null || !_renderer.BeginFrame()) return false;
 
             if (_activeCamera != null)
             {
@@ -129,10 +127,12 @@ public class RenderManager : IRenderManagerContext
                 _logger.LogDebug(RenderLogEvents.Clear, "Clear with color {Color}", color);
 
             _renderer.Clear(color);
+            return true;
         }
         catch (Exception ex)
         {
             _logger.LogError(RenderLogEvents.BeginRender, ex, "Error during begin render");
+            throw;
         }
     }
 

@@ -28,7 +28,7 @@ file sealed class FakeRenderer : IRenderer
         IsInitialized = true;
     }
 
-    public void BeginFrame() { }
+    public bool BeginFrame() => true;
     public void EndFrame() { }
     public void Clear(Vector4 clearColor) { }
     public void Present() { }

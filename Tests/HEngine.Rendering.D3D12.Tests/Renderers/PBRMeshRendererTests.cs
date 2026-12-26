@@ -22,7 +22,7 @@ file sealed class NullPBRRenderer : IRenderer
     public bool ShouldClose => false;
 
     public void Initialize(int width, int height, string title) { }
-    public void BeginFrame() { }
+    public bool BeginFrame() => true;
     public void EndFrame() { }
     public void Clear(Vector4 clearColor) { }
     public void Present() { }

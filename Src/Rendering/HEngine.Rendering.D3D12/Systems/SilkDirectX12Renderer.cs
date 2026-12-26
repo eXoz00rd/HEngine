@@ -163,11 +163,11 @@ public class SilkDirectX12Renderer : IRenderer
     {
     }
 
-    public void BeginFrame()
+    public bool BeginFrame()
     {
         if (_disposed || !IsInitialized)
         {
-            return;
+            return false;
         }
 
         try
@@ -175,7 +175,7 @@ public class SilkDirectX12Renderer : IRenderer
             if (_frameInProgress)
             {
                 _logger.LogWarning("Previous frame still in progress - skipping BeginFrame");
-                return;
+                return true;
             }
 
             var postProcessActive = _postProcessStack.EnabledEffectCount > 0;
@@ -185,14 +185,14 @@ public class SilkDirectX12Renderer : IRenderer
 
             if (_device.ShouldClose)
             {
-                return;
+                return false;
             }
 
             var commandQueue = _device.GetCommandQueue();
             if (!commandQueue.IsFrameInProgress)
             {
                 _logger.LogWarning("GraphicsDevice failed to start frame - skipping");
-                return;
+                return false;
             }
 
             _commandList.Reset();
@@ -206,6 +206,7 @@ public class SilkDirectX12Renderer : IRenderer
             _meshRenderer.BeginFrame(postProcessActive);
 
             _frameInProgress = true;
+            return true;
         }
         catch (Exception ex)
         {
@@ -482,6 +483,11 @@ public class SilkDirectX12Renderer : IRenderer
         }
 
         _initialized = false;
+
+        if (_device.IsInitialized)
+        {
+            ((DirectX12Device)_device).GetDirectX12CommandQueue().WaitForGpuIdle();
+        }
 
         _meshRenderer?.Dispose();
         _spriteBatch.Dispose();

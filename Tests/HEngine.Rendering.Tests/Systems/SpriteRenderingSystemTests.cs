@@ -28,7 +28,7 @@ file sealed class RecordingRenderer : IRenderer
 
     public void FlushBatch() => Calls.Add("flush");
     public void Initialize(int width, int height, string title) { }
-    public void BeginFrame() { }
+    public bool BeginFrame() => true;
     public void EndFrame() { }
     public void Clear(Vector4 clearColor) { }
     public void Present() { }

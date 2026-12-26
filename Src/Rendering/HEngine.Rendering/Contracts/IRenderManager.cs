@@ -10,7 +10,7 @@ public interface IRenderManager : IDisposable
     
     void Initialize(int width, int height, string title);
     void UpdateInput();
-    void BeginRender();
+    bool BeginRender();
     void EndRender();
     void Clear(Vector4 clearColor);
     void Present();
