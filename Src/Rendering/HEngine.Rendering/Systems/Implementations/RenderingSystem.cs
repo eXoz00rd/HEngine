@@ -50,8 +50,8 @@ public class RenderingSystem : IRenderingSystem
 
         ArgumentNullException.ThrowIfNull(context);
 
-        _spriteSystem.Render(context);
         _meshSystem.Render(context);
+        _spriteSystem.Render(context);
     }
 
     public void Dispose()

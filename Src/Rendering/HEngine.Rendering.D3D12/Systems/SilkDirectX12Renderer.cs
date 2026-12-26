@@ -105,6 +105,7 @@ public class SilkDirectX12Renderer : IRenderer
             _spriteBatch.Initialize(_spriteRenderer);
 
             var dx12Device = (DirectX12Device)_device;
+            _spriteRenderer.SetViewportSize(dx12Device.GetWindowSize());
             var d3dDevice = dx12Device.GetDevice();
             _descriptorHeapManager.Initialize(d3dDevice);
             _textureManager.SetDevice(d3dDevice, dx12Device.GetDirectX12CommandQueue().Queue);
@@ -333,8 +334,6 @@ public class SilkDirectX12Renderer : IRenderer
             return;
         }
 
-        _spriteRenderer.UpdateCameraMatrices(_commandList.CurrentViewMatrix, _commandList.CurrentProjectionMatrix);
-        
         _spriteBatch.Render(_commandList);
     }
 

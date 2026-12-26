@@ -113,11 +113,11 @@ public class DirectX12SpriteRenderer : ISpriteRenderer
         _metrics.IncrementVertices(VERTICES_PER_SPRITE);
     }
 
-    public void UpdateCameraMatrices(Matrix4x4 view, Matrix4x4 projection)
+    public void SetViewportSize(Vector2 size)
     {
         if (!IsInitialized || _disposed)
             return;
-        _bufferManager.UpdateCameraConstants(view, projection);
+        _bufferManager.UpdateCameraConstants(Matrix4x4.Identity, ScreenProjection.Create(size));
     }
 
     /// <summary>
