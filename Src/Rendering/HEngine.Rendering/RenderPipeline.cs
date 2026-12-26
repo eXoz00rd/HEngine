@@ -106,6 +106,8 @@ public class RenderPipeline : IRenderPipeline {
                 _renderingSystem.Render(context);
 
                 ExecutePostProcessPass();
+
+                _renderingSystem.RenderOverlay(context);
             }
             finally
             {
