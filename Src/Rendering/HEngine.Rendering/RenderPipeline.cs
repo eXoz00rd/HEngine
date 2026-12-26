@@ -70,7 +70,8 @@ public class RenderPipeline : IRenderPipeline {
         try
         {
             _logger.LogDebug(RenderLogEvents.PipelineStart, "RenderFrame start");
-            _renderManager.BeginRender();
+            if (!_renderManager.BeginRender())
+                return;
 
             try
             {
