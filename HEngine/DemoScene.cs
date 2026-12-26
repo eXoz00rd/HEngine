@@ -193,13 +193,16 @@ public sealed class DemoScene
         }
 
         var badgeSize = new Vector2(120f, 36f);
-        var badgeY = 16f;
-        var halfWidth = (_config.Window.Width / 2f) - (badgeSize.X / 2f);
+        const float badgeMargin = 16f;
+        const float badgeGap = 20f;
+        var badgeY = badgeMargin + badgeSize.Y / 2f;
+        var windowCenterX = _config.Window.Width / 2f;
+        var badgeOffsetX = (badgeSize.X + badgeGap) / 2f;
 
         var badgeLeftEntity = _worldManager.CreateEntity();
         _worldManager.AddComponent(badgeLeftEntity, new Transform2D
         {
-            Position = new Vector2(halfWidth - badgeSize.X - 10, badgeY)
+            Position = new Vector2(windowCenterX - badgeOffsetX, badgeY)
         });
         _worldManager.AddComponent(badgeLeftEntity, new Sprite
         {
@@ -211,7 +214,7 @@ public sealed class DemoScene
         var badgeRightEntity = _worldManager.CreateEntity();
         _worldManager.AddComponent(badgeRightEntity, new Transform2D
         {
-            Position = new Vector2(halfWidth + 10, badgeY)
+            Position = new Vector2(windowCenterX + badgeOffsetX, badgeY)
         });
         _worldManager.AddComponent(badgeRightEntity, new Sprite
         {

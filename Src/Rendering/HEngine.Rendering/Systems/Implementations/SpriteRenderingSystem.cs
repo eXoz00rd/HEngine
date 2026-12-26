@@ -34,7 +34,8 @@ public class SpriteRenderingSystem : ISpriteRenderingSystem
 
         foreach (var (entity, transform, sprite) in query)
         {
-            renderContext.Renderer.DrawSprite(transform.Position, sprite.Size, sprite.Color);
+            var size = sprite.Size * transform.Scale;
+            renderContext.Renderer.DrawSprite(transform.Position - sprite.Origin * size, size, sprite.Color);
         }
 
         renderContext.Renderer.FlushBatch();
