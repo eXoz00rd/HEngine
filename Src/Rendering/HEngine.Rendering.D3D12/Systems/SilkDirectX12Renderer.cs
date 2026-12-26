@@ -201,7 +201,6 @@ public class SilkDirectX12Renderer : IRenderer
             if (_spriteRenderer is DirectX12SpriteRenderer dx12SpriteRenderer)
             {
                 dx12SpriteRenderer.InvalidateStateCache();
-                dx12SpriteRenderer.SetRenderTargetFormat(postProcessActive);
             }
 
             _meshRenderer.BeginFrame(postProcessActive);

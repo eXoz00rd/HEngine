@@ -6,4 +6,5 @@ public interface IRenderingSystem : ISystem
 {
     bool IsInitialized { get; }
     void Render(IRenderContext context);
+    void RenderOverlay(IRenderContext context);
 }

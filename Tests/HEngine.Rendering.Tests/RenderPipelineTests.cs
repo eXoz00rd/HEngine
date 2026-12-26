@@ -112,6 +112,7 @@ namespace HEngine.Rendering.Tests
     file sealed class FakeRenderingSystem : IRenderingSystem
     {
         public bool RenderCalled { get; private set; }
+        public Action? OverlayRendered { get; init; }
         public bool IsInitialized { get; private set; }
 
         public void Initialize(WorldManager worldManager)
@@ -123,6 +124,8 @@ namespace HEngine.Rendering.Tests
         {
             RenderCalled = true;
         }
+
+        public void RenderOverlay(IRenderContext context) => OverlayRendered?.Invoke();
 
         public void Update(float deltaTime) { }
 
@@ -278,6 +281,41 @@ namespace HEngine.Rendering.Tests
             Assert.Equal(1, postProcessContext.DrawCallCount);
             Assert.Equal(1, postProcessContext.ResolveToBackBufferCallCount);
             Assert.Equal(1, renderManager.EndRenderCallCount);
+        }
+
+        [Theory(DisplayName = "RenderFrame draws the overlay once, after the scene and any post-processing")]
+        [InlineData(true, 1)]
+        [InlineData(false, 0)]
+        public void RenderFrame_DrawsOverlay_AfterPostProcessing(bool postProcessing, int expectedResolves)
+        {
+            using var world = new WorldManager(new SystemManager());
+            var lightingSystem = new LightingSystem();
+            lightingSystem.Initialize(world);
+            var shadowRenderingSystem = new ShadowRenderingSystem();
+            shadowRenderingSystem.Initialize(world);
+            var postProcessStack = new PostProcessStack();
+            if (postProcessing)
+                postProcessStack.AddEffect(new ToneMappingEffect());
+            var context = new FakeRenderContext(new FakeRenderer());
+            var renderManager = new FakeRenderManager(context);
+            var postProcessContext = new NullPostProcessCommandContext(context);
+            var overlays = new List<(bool SceneDrawn, int Resolves, int EndedFrames)>();
+            FakeRenderingSystem renderingSystem = null!;
+            renderingSystem = new FakeRenderingSystem
+            {
+                OverlayRendered = () => overlays.Add((renderingSystem.RenderCalled,
+                    postProcessContext.ResolveToBackBufferCallCount, renderManager.EndRenderCallCount))
+            };
+
+            var pipeline = new RenderPipeline(
+                renderManager, renderingSystem, world,
+                lightingSystem, shadowRenderingSystem,
+                new ShadowSettings { Enabled = false },
+                postProcessStack, postProcessContext, NullLogger<RenderPipeline>.Instance);
+
+            pipeline.RenderFrame();
+
+            Assert.Equal((true, expectedResolves, 0), Assert.Single(overlays));
         }
 
         private static bool MatricesEqual(in Matrix4x4 a, in Matrix4x4 b, float eps = 1e-5f)

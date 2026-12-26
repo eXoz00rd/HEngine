@@ -74,7 +74,7 @@ public class SpriteRenderingSystemTests
     }
 
     [Fact]
-    public void RenderingSystem_DrawsSpritesOverMeshes()
+    public void RenderingSystem_DrawsSpritesOnlyInTheOverlay()
     {
         using var world = new WorldManager(new SystemManager());
         using var system = new RenderingSystem(new SpriteRenderingSystem(), new MeshRenderingSystem(),
@@ -86,8 +86,12 @@ public class SpriteRenderingSystemTests
         world.AddComponent(mesh, new Mesh(1, 36));
         var renderer = new RecordingRenderer();
 
-        system.Render(new RecordingContext(renderer));
+        var context = new RecordingContext(renderer);
 
+        system.Render(context);
+        Assert.Equal(["mesh"], renderer.Calls);
+
+        system.RenderOverlay(context);
         Assert.Equal(["mesh", "sprite", "flush"], renderer.Calls);
     }
 

@@ -11,26 +11,17 @@ public class DirectX12PipelineStateManager : IDisposable
     private readonly object _rebuildLock = new();
     private bool _disposed;
     private ComPtr<ID3D12PipelineState> _pipelineState;
-    private ComPtr<ID3D12PipelineState> _hdrPipelineState;
     private ComPtr<ID3D12RootSignature> _rootSignature;
     private ComPtr<ID3D12Device> _device;
 
     public ComPtr<ID3D12RootSignature> RootSignature => _rootSignature;
     public ComPtr<ID3D12PipelineState> PipelineState => _pipelineState;
 
-    /// <summary>
-    /// PSO variant targeting <see cref="RenderTargetManager"/>'s HDR (R16G16B16A16_FLOAT) color target,
-    /// bound instead of <see cref="PipelineState"/> when the scene pass is redirected there for
-    /// post-processing (tracks #45).
-    /// </summary>
-    public ComPtr<ID3D12PipelineState> HdrPipelineState => _hdrPipelineState;
-
     public void Dispose()
     {
         if (_disposed) return;
 
         _pipelineState.Dispose();
-        _hdrPipelineState.Dispose();
         _rootSignature.Dispose();
         _disposed = true;
     }
@@ -39,8 +30,7 @@ public class DirectX12PipelineStateManager : IDisposable
     {
         _device = device;
         CreateRootSignature(device);
-        CreatePipelineState(device, shaderManager, Format.FormatR8G8B8A8Unorm, out _pipelineState);
-        CreatePipelineState(device, shaderManager, Format.FormatR16G16B16A16Float, out _hdrPipelineState);
+        CreatePipelineState(device, shaderManager);
     }
 
     public void Rebuild(DirectX12ShaderManager shaderManager)
@@ -51,9 +41,7 @@ public class DirectX12PipelineStateManager : IDisposable
         lock (_rebuildLock)
         {
             _pipelineState.Dispose();
-            _hdrPipelineState.Dispose();
-            CreatePipelineState(_device, shaderManager, Format.FormatR8G8B8A8Unorm, out _pipelineState);
-            CreatePipelineState(_device, shaderManager, Format.FormatR16G16B16A16Float, out _hdrPipelineState);
+            CreatePipelineState(_device, shaderManager);
         }
     }
 
@@ -122,8 +110,7 @@ public class DirectX12PipelineStateManager : IDisposable
         }
     }
 
-    private void CreatePipelineState(ComPtr<ID3D12Device> device, DirectX12ShaderManager shaderManager,
-        Format renderTargetFormat, out ComPtr<ID3D12PipelineState> pipelineState)
+    private void CreatePipelineState(ComPtr<ID3D12Device> device, DirectX12ShaderManager shaderManager)
     {
         unsafe
         {
@@ -201,14 +188,20 @@ public class DirectX12PipelineStateManager : IDisposable
                     SampleDesc = new SampleDesc { Count = 1, Quality = 0 }
                 };
 
-                psoDesc.RTVFormats[0] = renderTargetFormat;
+                psoDesc.RTVFormats[0] = Format.FormatR8G8B8A8Unorm;
                 psoDesc.BlendState.RenderTarget[0] = new RenderTargetBlendDesc
                 {
-                    BlendEnable = 0,
+                    BlendEnable = 1,
+                    SrcBlend = Blend.SrcAlpha,
+                    DestBlend = Blend.InvSrcAlpha,
+                    BlendOp = BlendOp.Add,
+                    SrcBlendAlpha = Blend.One,
+                    DestBlendAlpha = Blend.InvSrcAlpha,
+                    BlendOpAlpha = BlendOp.Add,
                     RenderTargetWriteMask = (byte)ColorWriteEnable.All
                 };
 
-                var result = device.CreateGraphicsPipelineState(in psoDesc, out pipelineState);
+                var result = device.CreateGraphicsPipelineState(in psoDesc, out _pipelineState);
                 if (result < 0)
                     throw new Exception($"Failed to create pipeline state. HRESULT: {result:X8}");
             }

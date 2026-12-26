@@ -38,6 +38,18 @@ public class RenderingSystem : IRenderingSystem
 
     public void Render(IRenderContext context)
     {
+        EnsureCanRender(context);
+        _meshSystem.Render(context);
+    }
+
+    public void RenderOverlay(IRenderContext context)
+    {
+        EnsureCanRender(context);
+        _spriteSystem.Render(context);
+    }
+
+    private void EnsureCanRender(IRenderContext context)
+    {
         if (_disposed)
         {
             throw new ObjectDisposedException(nameof(RenderingSystem));
@@ -45,13 +57,10 @@ public class RenderingSystem : IRenderingSystem
 
         if (!_isInitialized)
         {
-            throw new InvalidOperationException("RenderingSystem must be initialized before calling Render.");
+            throw new InvalidOperationException("RenderingSystem must be initialized before rendering.");
         }
 
         ArgumentNullException.ThrowIfNull(context);
-
-        _meshSystem.Render(context);
-        _spriteSystem.Render(context);
     }
 
     public void Dispose()
